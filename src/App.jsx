@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 
-const STORAGE_KEY = 'w:data:v2';
+const STORAGE_KEY = 'w:data:v3';
 
 const TYPES = [
   { id: 'novel', label: 'Novel', icon: '📖' },
@@ -24,28 +24,24 @@ const FOLDER_KINDS = [
   { id: 'archive', label: 'Archive', icon: '🗄️' },
 ];
 
-function uid() {
-  return Math.random().toString(36).slice(2) + Date.now().toString(36);
-}
+const FONTS = [
+  { id: 'serif', label: 'Serif', value: 'Georgia, "Times New Roman", serif' },
+  { id: 'sans', label: 'Sans', value: '"Inter", "Segoe UI", system-ui, sans-serif' },
+  { id: 'mono', label: 'Mono', value: '"JetBrains Mono", "Fira Code", monospace' },
+  { id: 'dyslexic', label: 'Dyslexia-friendly', value: '"OpenDyslexic", "Comic Sans MS", cursive' },
+];
 
-function countWords(text) {
-  if (!text) return 0;
-  return text.trim().split(/\s+/).filter(Boolean).length;
-}
+const THEMES = [
+  { id: 'night', label: 'Night (Forest)' },
+  { id: 'evening', label: 'Evening' },
+  { id: 'day', label: 'Day' },
+];
 
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-function seedState() {
-  return { folders: [], works: [], categories: [] };
-}
+function uid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+function countWords(text) { if (!text) return 0; return text.trim().split(/\s+/).filter(Boolean).length; }
+function todayKey() { const d = new Date(); return d.toISOString().slice(0, 10); }
+function loadState() { try { const raw = localStorage.getItem(STORAGE_KEY); if (!raw) return null; return JSON.parse(raw); } catch { return null; } }
+function seedState() { return { folders: [], works: [], categories: [], stats: { date: todayKey(), todayWords: 0, prevTotal: 0, history: {}, completedDays: [], streak: 0, longestStreak: 0 }, prefs: { theme: 'night' } }; }
 
 function Modal({ open, title, children, onClose }) {
   if (!open) return null;
@@ -61,44 +57,99 @@ function Modal({ open, title, children, onClose }) {
 
 export default function App() {
   const [data, setData] = useState(() => loadState() || seedState());
-  const [selectedFolder, setSelectedFolder] = useState(null); // null = all
+  const [selectedFolder, setSelectedFolder] = useState(null);
   const [selectedWork, setSelectedWork] = useState(null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [filterCat, setFilterCat] = useState(null);
-  const [modal, setModal] = useState(null); // {type, payload}
+  const [modal, setModal] = useState(null);
   const [toast, setToast] = useState(null);
+  const [view, setView] = useState('library'); // library | studio
+  const [studioNovel, setStudioNovel] = useState(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [typewriter, setTypewriter] = useState(false);
+  const [showReplace, setShowReplace] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [flowOpen, setFlowOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState('notes'); // notes | planning | goals | sprint | comments | versions
+  const [notesSubTab, setNotesSubTab] = useState('characters');
+  const editorRef = useRef(null);
+
+  // ensure stats exists
+  useEffect(() => {
+    setData(d => {
+      if (d.stats && d.prefs) return d;
+      return { ...d, stats: d.stats || seedState().stats, prefs: d.prefs || { theme: 'night' } };
+    });
+  }, []);
+
+  // theme apply
+  useEffect(() => {
+    const t = data.prefs?.theme || 'night';
+    document.documentElement.setAttribute('data-theme', t);
+  }, [data.prefs?.theme]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }, [data]);
 
-  const showToast = useCallback((msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 1800);
-  }, []);
+  const showToast = useCallback((msg) => { setToast(msg); setTimeout(() => setToast(null), 2000); }, []);
 
-  // helpers
   const folders = data.folders;
   const works = data.works;
   const categories = data.categories;
+  const stats = data.stats || seedState().stats;
+  const prefs = data.prefs || { theme: 'night' };
+
+  // writing stats tracking
+  const totalWords = useMemo(() => works.reduce((s, w) => s + countWords(w.content), 0), [works]);
+  useEffect(() => {
+    setData(d => {
+      const st = d.stats || seedState().stats;
+      const today = todayKey();
+      let next = { ...st };
+      if (st.date !== today) {
+        next = { ...st, date: today, todayWords: 0, prevTotal: totalWords, history: { ...st.history } };
+      } else {
+        const delta = totalWords - (st.prevTotal || 0);
+        if (delta > 0) next.todayWords = (st.todayWords || 0) + delta;
+        next.prevTotal = totalWords;
+      }
+      // record history
+      next.history = { ...(next.history || {}) };
+      next.history[today] = Math.max(next.history[today] || 0, next.todayWords || 0);
+      // streak
+      const completed = new Set(next.completedDays || []);
+      const dailyGoal = d.goals?.daily || 0;
+      if (dailyGoal > 0 && (next.todayWords || 0) >= dailyGoal) completed.add(today);
+      next.completedDays = Array.from(completed);
+      // compute streak
+      let streak = 0;
+      const cur = new Date();
+      while (true) {
+        const k = cur.toISOString().slice(0, 10);
+        if (completed.has(k)) { streak++; cur.setDate(cur.getDate() - 1); } else break;
+        if (streak > 365) break;
+      }
+      next.streak = streak;
+      next.longestStreak = Math.max(next.longestStreak || 0, streak);
+      if (JSON.stringify(next) === JSON.stringify(st)) return d;
+      return { ...d, stats: next };
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalWords]);
 
   const childrenOf = useCallback((parentId) => folders.filter(f => f.parentId === parentId), [folders]);
-
   const workCountInFolder = useCallback((folderId) => {
-    // includes descendants
     const ids = new Set();
-    const collect = (fid) => {
-      ids.add(fid);
-      folders.filter(f => f.parentId === fid).forEach(f => collect(f.id));
-    };
+    const collect = (fid) => { ids.add(fid); folders.filter(f => f.parentId === fid).forEach(f => collect(f.id)); };
     collect(folderId);
     return works.filter(w => ids.has(w.folderId)).length;
   }, [folders, works]);
 
   const selectedWorkObj = useMemo(() => works.find(w => w.id === selectedWork) || null, [works, selectedWork]);
 
-  // filtering works for list
   const visibleWorks = useMemo(() => {
     let list = works;
     if (selectedFolder) {
@@ -111,28 +162,18 @@ export default function App() {
     if (filterCat) list = list.filter(w => (w.categories || []).includes(filterCat));
     if (search.trim()) {
       const q = search.toLowerCase();
-      list = list.filter(w =>
-        w.title.toLowerCase().includes(q) ||
-        (w.content || '').toLowerCase().includes(q)
-      );
+      list = list.filter(w => w.title.toLowerCase().includes(q) || (w.content || '').toLowerCase().includes(q));
     }
     const folder = selectedFolder ? folders.find(f => f.id === selectedFolder) : null;
     const novelish = folder && (folder.kind === 'novel' || folder.kind === 'series');
-    if (novelish) {
-      return list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-    }
+    if (novelish) return list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }, [works, selectedFolder, filterType, filterCat, search, folders]);
 
-  // folder name lookup
   const folderName = useCallback((id) => folders.find(f => f.id === id)?.name || 'Unfiled', [folders]);
 
-  // Mutations
   const updateWork = useCallback((id, patch) => {
-    setData(d => ({
-      ...d,
-      works: d.works.map(w => w.id === id ? { ...w, ...patch, updatedAt: Date.now() } : w),
-    }));
+    setData(d => ({ ...d, works: d.works.map(w => w.id === id ? { ...w, ...patch, updatedAt: Date.now() } : w) }));
   }, []);
 
   const deleteWork = useCallback((id) => {
@@ -149,20 +190,18 @@ export default function App() {
     }
     if (!title) title = 'Untitled';
     const w = {
-      id: uid(),
-      title,
-      type: payload.type || 'note',
-      folderId: payload.folderId || null,
-      categories: payload.categories || [],
-      content: '',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      id: uid(), title, type: payload.type || 'note', folderId: payload.folderId || null,
+      categories: payload.categories || [], content: '', order: null,
+      createdAt: Date.now(), updatedAt: Date.now(),
+      comments: [], versions: [],
     };
     setData(d => ({ ...d, works: [w, ...d.works] }));
     setSelectedWork(w.id);
     setModal(null);
     showToast('Created');
-  }, [showToast]);
+    // milestone check
+    setTimeout(() => {}, 0);
+  }, [works, showToast]);
 
   const createFolder = useCallback((payload) => {
     const f = { id: uid(), name: payload.name, kind: payload.kind || 'general', parentId: payload.parentId || null, createdAt: Date.now() };
@@ -176,18 +215,13 @@ export default function App() {
   }, []);
 
   const deleteFolder = useCallback((id) => {
-    // move works to parent or null, delete descendants
     setData(d => {
       const toDelete = new Set();
       const collect = (fid) => { toDelete.add(fid); d.folders.filter(f => f.parentId === fid).forEach(f => collect(f.id)); };
       collect(id);
       const parentId = d.folders.find(f => f.id === id)?.parentId || null;
       if (selectedFolder && toDelete.has(selectedFolder)) setSelectedFolder(parentId);
-      return {
-        ...d,
-        folders: d.folders.filter(f => !toDelete.has(f.id)),
-        works: d.works.map(w => toDelete.has(w.folderId) ? { ...w, folderId: parentId } : w),
-      };
+      return { ...d, folders: d.folders.filter(f => !toDelete.has(f.id)), works: d.works.map(w => toDelete.has(w.folderId) ? { ...w, folderId: parentId } : w) };
     });
     showToast('Folder deleted');
   }, [selectedFolder, showToast]);
@@ -200,114 +234,160 @@ export default function App() {
   }, [showToast]);
 
   const deleteCategory = useCallback((id) => {
-    setData(d => ({
-      ...d,
-      categories: d.categories.filter(c => c.id !== id),
-      works: d.works.map(w => ({ ...w, categories: (w.categories || []).filter(x => x !== id) })),
-    }));
+    setData(d => ({ ...d, categories: d.categories.filter(c => c.id !== id), works: d.works.map(w => ({ ...w, categories: (w.categories || []).filter(x => x !== id) })) }));
   }, []);
 
-  // Folder tree component
-  function FolderTree({ parentId, depth }) {
+  // goals
+  const setGoal = useCallback((patch) => {
+    setData(d => ({ ...d, goals: { ...(d.goals || {}), ...patch } }));
+  }, []);
+
+  const setWritingPref = useCallback((patch) => {
+    setData(d => ({ ...d, writingPrefs: { ...(d.writingPrefs || {}), ...patch } }));
+  }, []);
+
+  const setTheme = useCallback((t) => {
+    setData(d => ({ ...d, prefs: { ...(d.prefs || {}), theme: t } }));
+  }, []);
+
+  // notes (per novel)
+  const novelNotes = (studioNovel && data.novelNotes?.[studioNovel]) || { characters: [], locations: [], lore: [] };
+  const setNovelNotes = useCallback((patch) => {
+    setData(d => {
+      const all = d.novelNotes || {};
+      const cur = all[studioNovel] || { characters: [], locations: [], lore: [] };
+      return { ...d, novelNotes: { ...all, [studioNovel]: { ...cur, ...patch } } };
+    });
+  }, [studioNovel]);
+
+  // planning grid
+  const planning = (studioNovel && data.planning?.[studioNovel]) || { rows: [], cells: {} };
+  const setPlanning = useCallback((patch) => {
+    setData(d => {
+      const all = d.planning || {};
+      const cur = all[studioNovel] || { rows: [], cells: {} };
+      return { ...d, planning: { ...all, [studioNovel]: { ...cur, ...patch } } };
+    });
+  }, [studioNovel]);
+
+  // comments
+  const addComment = useCallback((workId, text) => {
+    setData(d => ({ ...d, works: d.works.map(w => w.id === workId ? { ...w, comments: [...(w.comments || []), { id: uid(), text, createdAt: Date.now(), resolved: false }] } : w) }));
+  }, []);
+  const toggleComment = useCallback((workId, cid) => {
+    setData(d => ({ ...d, works: d.works.map(w => w.id === workId ? { ...w, comments: (w.comments || []).map(c => c.id === cid ? { ...c, resolved: !c.resolved } : c) } : w) }));
+  }, []);
+  const deleteComment = useCallback((workId, cid) => {
+    setData(d => ({ ...d, works: d.works.map(w => w.id === workId ? { ...w, comments: (w.comments || []).filter(c => c.id !== cid) } : w) }));
+  }, []);
+
+  // versions
+  const saveVersion = useCallback((workId) => {
+    const w = works.find(x => x.id === workId);
+    if (!w) return;
+    setData(d => ({ ...d, works: d.works.map(x => x.id === workId ? { ...x, versions: [{ id: uid(), content: x.content, createdAt: Date.now(), wordCount: countWords(x.content) }, ...(x.versions || [])].slice(0, 20) } : x) }));
+    showToast('Version saved');
+  }, [works, showToast]);
+  const restoreVersion = useCallback((workId, vid) => {
+    const w = works.find(x => x.id === workId);
+    const v = (w?.versions || []).find(x => x.id === vid);
+    if (!v) return;
+    if (!confirm('Restore this version? Current text will be replaced.')) return;
+    updateWork(workId, { content: v.content });
+    showToast('Restored');
+  }, [works, updateWork, showToast]);
+
+  // export
+  const exportWork = useCallback((w, format) => {
+    if (!w) return;
+    let content = w.content || '';
+    let mime = 'text/plain';
+    let ext = 'txt';
+    if (format === 'md') { content = '# ' + w.title + '\n\n' + content; ext = 'md'; }
+    else if (format === 'html') { content = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + w.title + '</title></head><body><h1>' + w.title + '</h1><pre>' + content.replace(/</g,'&lt;') + '</pre></body></html>'; mime = 'text/html'; ext = 'html'; }
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = (w.title || 'untitled') + '.' + ext;
+    a.click(); URL.revokeObjectURL(url);
+  }, []);
+
+  const exportNovel = useCallback((novelId, format) => {
+    const novel = folders.find(f => f.id === novelId);
+    const chapters = works.filter(w => w.folderId === novelId).sort((a,b) => (a.createdAt||0)-(b.createdAt||0));
+    let content = '# ' + (novel?.name || 'Novel') + '\n\n';
+    chapters.forEach(c => { content += '## ' + c.title + '\n\n' + (c.content || '') + '\n\n'; });
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = (novel?.name || 'novel') + '.txt'; a.click(); URL.revokeObjectURL(url);
+  }, [folders, works]);
+
+  // milestone toasts
+  useEffect(() => {
+    const g = data.goals?.projectWords;
+    if (g && totalWords >= g && !data._milestoneHit) {
+      showToast('🎉 Project word goal reached!');
+      setData(d => ({ ...d, _milestoneHit: true }));
+    }
+  }, [totalWords, data.goals?.projectWords, data._milestoneHit, showToast]);
+
+  // focus mode class
+  useEffect(() => {
+    document.body.classList.toggle('focus-mode', focusMode);
+  }, [focusMode]);
+
+  // typewriter scroll
+  const handleEditorInput = useCallback((e) => {
+    updateWork(selectedWork, { content: e.target.value });
+    if (typewriter && editorRef.current) {
+      const ta = editorRef.current;
+      // approximate: keep caret in middle
+      const lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 24;
+      const lines = ta.value.substr(0, ta.selectionStart).split('\n').length;
+      const target = lines * lineHeight - ta.clientHeight / 2;
+      ta.scrollTop = Math.max(0, target);
+    }
+  }, [selectedWork, updateWork, typewriter]);
+
+  // find/replace
+  const doReplace = useCallback(() => {
+    if (!selectedWorkObj || !findText) return;
+    const content = selectedWorkObj.content || '';
+    const next = content.split(findText).join(replaceText);
+    updateWork(selectedWork, { content: next });
+    showToast('Replaced');
+  }, [selectedWorkObj, findText, replaceText, selectedWork, updateWork, showToast]);
+
+  // snippet for socials
+  const snippet = selectedWorkObj ? (selectedWorkObj.content || '').slice(0, 280) : '';
+
+  // Folder tree
+  function FolderTree({ parentId }) {
     const kids = childrenOf(parentId);
     return (
       <>
         {kids.map(f => {
           const kind = FOLDER_KINDS.find(k => k.id === f.kind) || FOLDER_KINDS[0];
           const active = selectedFolder === f.id;
+          const isNovel = f.kind === 'novel' || f.kind === 'series';
           return (
             <div key={f.id}>
-              <div
-                className={'nav-item' + (active ? ' active' : '')}
-                onClick={() => { setSelectedFolder(f.id); setSelectedWork(null); }}
-                onDoubleClick={() => setModal({ type: 'renameFolder', payload: f })}
-                title="Click to open, double-click to rename"
-              >
+              <div className={'nav-item' + (active ? ' active' : '')}
+                   onClick={() => {
+                     if (isNovel) { setStudioNovel(f.id); setView('studio'); setSelectedWork(null); }
+                     else { setSelectedFolder(f.id); setSelectedWork(null); setView('library'); }
+                   }}
+                   onDoubleClick={() => setModal({ type: 'renameFolder', payload: f })}
+                   title="Click to open, double-click to rename">
                 <span className="icon">{kind.icon}</span>
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
                 <span className="count">{workCountInFolder(f.id)}</span>
               </div>
-              <div className="folder-children">
-                <FolderTree parentId={f.id} depth={depth + 1} />
-              </div>
+              <div className="folder-children"><FolderTree parentId={f.id} /></div>
             </div>
           );
         })}
       </>
-    );
-  }
-
-  // Render editor
-  if (selectedWorkObj) {
-    const w = selectedWorkObj;
-    const typeInfo = TYPES.find(t => t.id === w.type) || TYPES[4];
-    return (
-      <div className="app">
-        <TopBar search={search} setSearch={setSearch} onNewWork={() => setModal({ type: 'newWork' })} onNewFolder={() => setModal({ type: 'newFolder' })} />
-        <Sidebar
-          selectedFolder={selectedFolder} setSelectedFolder={(v) => { setSelectedFolder(v); setSelectedWork(null); }}
-          folders={folders} categories={categories} filterCat={filterCat} setFilterCat={setFilterCat}
-          filterType={filterType} setFilterType={setFilterType}
-          FolderTree={FolderTree} workCountInFolder={workCountInFolder} works={works}
-          onNewCategory={() => setModal({ type: 'newCategory' })}
-          onDeleteCategory={deleteCategory}
-        />
-        <div className="main">
-          <div className="content">
-            <div className="editor">
-              <input
-                className="editor-title"
-                value={w.title}
-                onChange={(e) => updateWork(w.id, { title: e.target.value })}
-                placeholder="Untitled"
-              />
-              <div className="editor-toolbar">
-                <select value={w.type} onChange={(e) => updateWork(w.id, { type: e.target.value })}>
-                  {TYPES.map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
-                </select>
-                <select value={w.folderId || ''} onChange={(e) => updateWork(w.id, { folderId: e.target.value || null })}>
-                  <option value="">Unfiled</option>
-                  {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {categories.map(c => {
-                    const active = (w.categories || []).includes(c.id);
-                    return (
-                      <span
-                        key={c.id}
-                        className={'cat-pill' + (active ? ' active' : '')}
-                        style={active ? { borderColor: c.color, color: c.color } : {}}
-                        onClick={() => {
-                          const cur = w.categories || [];
-                          const next = active ? cur.filter(x => x !== c.id) : [...cur, c.id];
-                          updateWork(w.id, { categories: next });
-                        }}
-                      >{c.name}</span>
-                    );
-                  })}
-                </div>
-                <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                  <button className="btn sm danger" onClick={() => { if (confirm('Delete this work?')) deleteWork(w.id); }}>Delete</button>
-                  <button className="btn sm" onClick={() => setSelectedWork(null)}>← Back</button>
-                </div>
-              </div>
-              <textarea
-                className="editor-body"
-                value={w.content}
-                onChange={(e) => updateWork(w.id, { content: e.target.value })}
-                placeholder="Start writing…"
-              />
-              <div className="editor-footer">
-                <span>{typeInfo.icon} {typeInfo.label} · {folderName(w.folderId)}</span>
-                <span>{countWords(w.content)} words · saved</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {renderModals()}
-        {toast && <div className="toast">{toast}</div>}
-      </div>
     );
   }
 
@@ -326,15 +406,151 @@ export default function App() {
         <Modal open={modal?.type === 'renameFolder'} title="Rename folder" onClose={() => setModal(null)}>
           {modal?.payload && <RenameFolderForm folder={modal.payload} onRename={(name) => { renameFolder(modal.payload.id, name); setModal(null); showToast('Renamed'); }} onClose={() => setModal(null)} />}
         </Modal>
+        <Modal open={modal?.type === 'newCharacter'} title="New character" onClose={() => setModal(null)}>
+          <SimpleNoteForm placeholder="Character name" onSave={(name, desc) => { setNovelNotes({ characters: [...(novelNotes.characters || []), { id: uid(), name, desc }] }); setModal(null); showToast('Added'); }} onClose={() => setModal(null)} />
+        </Modal>
+        <Modal open={modal?.type === 'newLocation'} title="New location" onClose={() => setModal(null)}>
+          <SimpleNoteForm placeholder="Location name" onSave={(name, desc) => { setNovelNotes({ locations: [...(novelNotes.locations || []), { id: uid(), name, desc }] }); setModal(null); showToast('Added'); }} onClose={() => setModal(null)} />
+        </Modal>
+        <Modal open={modal?.type === 'newLore'} title="New lore / research note" onClose={() => setModal(null)}>
+          <SimpleNoteForm placeholder="Title" onSave={(name, desc) => { setNovelNotes({ lore: [...(novelNotes.lore || []), { id: uid(), name, desc }] }); setModal(null); showToast('Added'); }} onClose={() => setModal(null)} />
+        </Modal>
+        <Modal open={modal?.type === 'newThroughline'} title="New throughline (plot thread)" onClose={() => setModal(null)}>
+          <ThroughlineForm onCreate={(label) => { const rows = [...(planning.rows || []), { id: uid(), label }]; setPlanning({ rows }); setModal(null); }} onClose={() => setModal(null)} />
+        </Modal>
       </>
     );
   }
 
+  // ---------- STUDIO VIEW ----------
+  if (view === 'studio' && studioNovel) {
+    const novel = folders.find(f => f.id === studioNovel);
+    const chapters = works.filter(w => w.folderId === studioNovel).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const wp = data.writingPrefs || {};
+    const font = FONTS.find(f => f.id === (wp.font || 'serif')) || FONTS[0];
+    const novelGoals = data.goals || {};
+    const writingPrefs = {
+      fontFamily: font.value,
+      fontSize: wp.fontSize || 18,
+      lineHeight: wp.lineHeight || 1.7,
+      indent: wp.indent ?? 24,
+      paraSpacing: wp.paraSpacing ?? 0,
+    };
+
+    return (
+      <div className={'app studio ' + (focusMode ? 'focus' : '')}>
+        <TopBar search={search} setSearch={setSearch} onNewWork={() => setModal({ type: 'newWork', payload: { defaultFolderId: studioNovel, defaultType: 'chapter' } })} onNewFolder={() => setModal({ type: 'newFolder' })} theme={prefs.theme} setTheme={setTheme} />
+        {!focusMode && (
+          <div className="sidebar">
+            <div className="section-title">Novel</div>
+            <div className="nav-item" onClick={() => { setView('library'); setStudioNovel(null); }} style={{ cursor: 'pointer' }}>← Back to library</div>
+            <div style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--accent-soft)' }}>{(FOLDER_KINDS.find(k=>k.id===novel?.kind)||FOLDER_KINDS[0]).icon} {novel?.name}</div>
+            <div className="section-title" style={{ marginTop: 8 }}>Chapters</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {chapters.map((c, i) => (
+                <div key={c.id} className={'nav-item' + (selectedWork === c.id ? ' active' : '')} onClick={() => setSelectedWork(c.id)} style={{ justifyContent: 'space-between' }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{i + 1}. {c.title}</span>
+                  <span className="count">{countWords(c.content)}</span>
+                </div>
+              ))}
+            </div>
+            <button className="btn sm primary" style={{ marginTop: 8 }} onClick={() => setModal({ type: 'newWork', payload: { defaultFolderId: studioNovel, defaultType: 'chapter' } })}>+ Chapter</button>
+            <button className="btn sm" style={{ marginTop: 4 }} onClick={() => setModal({ type: 'newWork', payload: { defaultFolderId: studioNovel, defaultType: 'scene' } })}>+ Scene</button>
+            <div style={{ marginTop: 12 }}>
+              <button className="btn sm" onClick={() => exportNovel(studioNovel, 'txt')}>Export novel</button>
+            </div>
+          </div>
+        )}
+        <div className="main">
+          {selectedWorkObj ? (
+            <div className="content" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="editor-toolbar" style={{ flexWrap: 'wrap' }}>
+                <button className="btn sm" onClick={() => setFocusMode(f => !f)}>{focusMode ? 'Exit focus' : 'Focus mode'}</button>
+                <button className="btn sm" onClick={() => setTypewriter(t => !t)}>{typewriter ? 'Typewriter on' : 'Typewriter'}</button>
+                <button className="btn sm" onClick={() => setShowReplace(s => !s)}>Find/Replace</button>
+                <button className="btn sm" onClick={() => saveVersion(selectedWork)}>Save version</button>
+                <select value={wp.font || 'serif'} onChange={(e) => setWritingPref({ font: e.target.value })} style={{ width: 140 }}>
+                  {FONTS.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+                </select>
+                <label style={{ fontSize: 12, color: 'var(--muted)' }}>Size</label>
+                <input type="number" value={writingPrefs.fontSize} onChange={(e) => setWritingPref({ fontSize: +e.target.value })} style={{ width: 56 }} />
+                <label style={{ fontSize: 12, color: 'var(--muted)' }}>Line</label>
+                <input type="number" step="0.1" value={writingPrefs.lineHeight} onChange={(e) => setWritingPref({ lineHeight: +e.target.value })} style={{ width: 56 }} />
+                <label style={{ fontSize: 12, color: 'var(--muted)' }}>Indent</label>
+                <input type="number" value={writingPrefs.indent} onChange={(e) => setWritingPref({ indent: +e.target.value })} style={{ width: 56 }} />
+                <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                  <button className="btn sm" onClick={() => exportWork(selectedWorkObj, 'txt')}>TXT</button>
+                  <button className="btn sm" onClick={() => exportWork(selectedWorkObj, 'md')}>MD</button>
+                  <button className="btn sm" onClick={() => exportWork(selectedWorkObj, 'html')}>HTML</button>
+                  <button className="btn sm danger" onClick={() => { if (confirm('Delete?')) deleteWork(selectedWork); }}>Delete</button>
+                </div>
+              </div>
+              {showReplace && (
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input value={findText} onChange={(e) => setFindText(e.target.value)} placeholder="Find" style={{ flex: 1 }} />
+                  <input value={replaceText} onChange={(e) => setReplaceText(e.target.value)} placeholder="Replace" style={{ flex: 1 }} />
+                  <button className="btn sm" onClick={doReplace}>Replace all</button>
+                </div>
+              )}
+              <input className="editor-title" value={selectedWorkObj.title} onChange={(e) => updateWork(selectedWork, { title: e.target.value })} placeholder="Untitled" />
+              <textarea
+                ref={editorRef}
+                className="editor-body"
+                style={{ fontFamily: writingPrefs.fontFamily, fontSize: writingPrefs.fontSize, lineHeight: writingPrefs.lineHeight, textIndent: writingPrefs.indent + 'px', marginBottom: writingPrefs.paraSpacing + 'px' }}
+                value={selectedWorkObj.content}
+                onChange={handleEditorInput}
+                placeholder="Start writing…"
+              />
+              <div className="editor-footer">
+                <span>{countWords(selectedWorkObj.content)} words · {selectedWorkObj.type}</span>
+                <span>saved · {selectedWorkObj.comments?.length || 0} comments</span>
+              </div>
+              {!focusMode && (
+                <div className="editor-toolbar" style={{ borderTop: '1px solid var(--border-soft)', paddingTop: 10 }}>
+                  <button className="btn sm" onClick={() => setStudioTab('notes')}>Notes</button>
+                  <button className="btn sm" onClick={() => setStudioTab('planning')}>Planning grid</button>
+                  <button className="btn sm" onClick={() => setStudioTab('goals')}>Goals & analytics</button>
+                  <button className="btn sm" onClick={() => setStudioTab('sprint')}>Sprint</button>
+                  <button className="btn sm" onClick={() => setStudioTab('versions')}>Versions</button>
+                  <button className="btn sm" onClick={() => setStudioTab('comments')}>Comments</button>
+                </div>
+              )}
+              {!focusMode && studioTab === 'notes' && (
+                <NotesPanel novelNotes={novelNotes} setNovelNotes={setNovelNotes} notesSubTab={notesSubTab} setNotesSubTab={setNotesSubTab} setModal={setModal} />
+              )}
+              {!focusMode && studioTab === 'planning' && (
+                <PlanningPanel planning={planning} setPlanning={setPlanning} chapters={chapters} />
+              )}
+              {!focusMode && studioTab === 'goals' && (
+                <GoalsPanel stats={stats} goals={data.goals || {}} setGoal={setGoal} totalWords={totalWords} works={works} />
+              )}
+              {!focusMode && studioTab === 'sprint' && (
+                <SprintPanel works={works} selectedWork={selectedWork} updateWork={updateWork} showToast={showToast} />
+              )}
+              {!focusMode && studioTab === 'versions' && (
+                <VersionsPanel work={selectedWorkObj} restoreVersion={restoreVersion} />
+              )}
+              {!focusMode && studioTab === 'comments' && (
+                <CommentsPanel work={selectedWorkObj} addComment={addComment} toggleComment={toggleComment} deleteComment={deleteComment} />
+              )}
+            </div>
+          ) : (
+            <div className="empty"><h3>Select a chapter</h3><p>Choose a chapter from the left, or create a new one.</p></div>
+          )}
+        </div>
+        {renderModals()}
+        {toast && <div className="toast">{toast}</div>}
+        <FlowWidget stats={stats} goals={data.goals || {}} totalWords={totalWords} open={flowOpen} setOpen={setFlowOpen} />
+      </div>
+    );
+  }
+
+  // ---------- LIBRARY VIEW ----------
   return (
     <div className="app">
-      <TopBar search={search} setSearch={setSearch} onNewWork={() => setModal({ type: 'newWork' })} onNewFolder={() => setModal({ type: 'newFolder' })} />
+      <TopBar search={search} setSearch={setSearch} onNewWork={() => setModal({ type: 'newWork' })} onNewFolder={() => setModal({ type: 'newFolder' })} theme={prefs.theme} setTheme={setTheme} />
       <Sidebar
-        selectedFolder={selectedFolder} setSelectedFolder={(v) => { setSelectedFolder(v); setSelectedWork(null); }}
+        selectedFolder={selectedFolder} setSelectedFolder={(v) => { setSelectedFolder(v); setSelectedWork(null); setView('library'); }}
         folders={folders} categories={categories} filterCat={filterCat} setFilterCat={setFilterCat}
         filterType={filterType} setFilterType={setFilterType}
         FolderTree={FolderTree} workCountInFolder={workCountInFolder} works={works}
@@ -345,33 +561,22 @@ export default function App() {
         <div className="content">
           <div className="view-header">
             <div>
-              <div className="view-title">
-                {selectedFolder ? folders.find(f => f.id === selectedFolder)?.name : 'All works'}
-              </div>
-              <div className="view-sub">
-                {visibleWorks.length}               {visibleWorks.length === 1 ? 'piece' : 'pieces'}
-                {filterType !== 'all' && ` · ${TYPES.find(t => t.id === filterType)?.label}`}
-                {filterCat && ` · ${categories.find(c => c.id === filterCat)?.name}`}
-              </div>
+              <div className="view-title">{selectedFolder ? folders.find(f => f.id === selectedFolder)?.name : 'All works'}</div>
+              <div className="view-sub">{visibleWorks.length} {visibleWorks.length === 1 ? 'piece' : 'pieces'}</div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               {selectedFolder && (folders.find(f => f.id === selectedFolder)?.kind === 'novel' || folders.find(f => f.id === selectedFolder)?.kind === 'series') && (
-                <button className="btn" onClick={() => setModal({ type: 'newWork', payload: { defaultFolderId: selectedFolder, defaultType: 'chapter' } })}>+ Chapter</button>
+                <button className="btn" onClick={() => { setStudioNovel(selectedFolder); setView('studio'); }}>Open studio</button>
               )}
               <button className="btn primary" onClick={() => setModal({ type: 'newWork' })}>+ New work</button>
             </div>
           </div>
-
           {visibleWorks.length === 0 ? (
-            <div className="empty">
-              <h3>Nothing here yet</h3>
-              <p>Create your first piece, or try a different filter.</p>
-              <button className="btn primary" onClick={() => setModal({ type: 'newWork' })}>+ New work</button>
-            </div>
+            <div className="empty"><h3>Nothing here yet</h3><p>Create your first piece, or try a different filter.</p><button className="btn primary" onClick={() => setModal({ type: 'newWork' })}>+ New work</button></div>
           ) : (
             <div className="work-grid">
               {visibleWorks.map(w => {
-                const t = TYPES.find(x => x.id === w.type) || TYPES[4];
+                const t = TYPES.find(x => x.id === w.type) || TYPES[6];
                 return (
                   <div key={w.id} className="work-card" onClick={() => setSelectedWork(w.id)}>
                     <div className="type-badge">{t.icon} {t.label}</div>
@@ -380,45 +585,69 @@ export default function App() {
                     <div className="meta">
                       <span>📁 {folderName(w.folderId)}</span>
                       <span>· {countWords(w.content)} words</span>
-                      {(w.categories || []).map(cid => {
-                        const c = categories.find(x => x.id === cid);
-                        if (!c) return null;
-                        return <span key={cid} className="cat" style={{ borderColor: c.color, color: c.color }}>{c.name}</span>;
-                      })}
                     </div>
                   </div>
                 );
               })}
             </div>
           )}
+          {selectedWorkObj && (
+            <div style={{ marginTop: 24 }}>
+              <button className="btn sm" onClick={() => setSelectedWork(null)}>← Back to list</button>
+              <div className="editor" style={{ marginTop: 12 }}>
+                <input className="editor-title" value={selectedWorkObj.title} onChange={(e) => updateWork(selectedWork, { title: e.target.value })} placeholder="Untitled" />
+                <div className="editor-toolbar">
+                  <select value={selectedWorkObj.type} onChange={(e) => updateWork(selectedWork, { type: e.target.value })}>
+                    {TYPES.map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
+                  </select>
+                  <select value={selectedWorkObj.folderId || ''} onChange={(e) => updateWork(selectedWork, { folderId: e.target.value || null })}>
+                    <option value="">Unfiled</option>
+                    {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  </select>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {categories.map(c => {
+                      const active = (selectedWorkObj.categories || []).includes(c.id);
+                      return (
+                        <span key={c.id} className={'cat-pill' + (active ? ' active' : '')} style={active ? { borderColor: c.color, color: c.color } : {}}
+                              onClick={() => { const cur = selectedWorkObj.categories || []; const next = active ? cur.filter(x => x !== c.id) : [...cur, c.id]; updateWork(selectedWork, { categories: next }); }}>{c.name}</span>
+                      );
+                    })}
+                  </div>
+                  <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                    <button className="btn sm danger" onClick={() => { if (confirm('Delete this work?')) deleteWork(selectedWork); }}>Delete</button>
+                  </div>
+                </div>
+                <textarea className="editor-body" value={selectedWorkObj.content} onChange={(e) => updateWork(selectedWork, { content: e.target.value })} placeholder="Start writing…" />
+                <div className="editor-footer">
+                  <span>{countWords(selectedWorkObj.content)} words</span>
+                  <span>saved</span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
-
       {renderModals()}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
 }
 
-function TopBar({ search, setSearch, onNewWork, onNewFolder }) {
+// ---------- Sub-components ----------
+function TopBar({ search, setSearch, onNewWork, onNewFolder, theme, setTheme }) {
   return (
     <div className="topbar">
       <div className="brand">
         <div className="brand-mark">W</div>
-        <div>
-          <div className="brand-name">W</div>
-          <div className="brand-sub">a quiet place to write</div>
-        </div>
+        <div><div className="brand-name">W</div><div className="brand-sub">a quiet place to write</div></div>
       </div>
-      <div className="search">
-        <span className="icon">⌕</span>
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search titles and words…"
-        />
+      <div className="search"><span className="icon">⌕</span>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search titles and words…" />
       </div>
       <div className="topbar-actions">
+        <select value={theme} onChange={(e) => setTheme(e.target.value)} style={{ width: 120 }}>
+          {THEMES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
         <button className="btn" onClick={onNewFolder}>+ Folder</button>
         <button className="btn primary" onClick={onNewWork}>+ Work</button>
       </div>
@@ -434,26 +663,18 @@ function Sidebar({ selectedFolder, setSelectedFolder, folders, categories, filte
         <div className="section-title">Library</div>
         <div className={'nav-item' + (selectedFolder === null && filterType === 'all' && !filterCat ? ' active' : '')}
              onClick={() => { setSelectedFolder(null); setFilterType('all'); setFilterCat(null); }}>
-          <span className="icon">🌿</span>
-          <span style={{ flex: 1 }}>All works</span>
-          <span className="count">{total}</span>
+          <span className="icon">🌿</span><span style={{ flex: 1 }}>All works</span><span className="count">{total}</span>
         </div>
         <div className="section-title" style={{ marginTop: 10 }}>Folders</div>
-        <FolderTree parentId={null} depth={0} />
+        <FolderTree parentId={null} />
       </div>
-
       <div>
         <div className="section-title">Filter by type</div>
-        <select
-          value={filterType}
-          onChange={(e) => setFilterType(e.target.value)}
-          style={{ width: '100%', background: 'var(--panel)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 10, padding: '8px 10px', fontSize: 13 }}
-        >
+        <select value={filterType} onChange={(e) => setFilterType(e.target.value)} style={{ width: '100%' }}>
           <option value="all">All types</option>
           {TYPES.map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
         </select>
       </div>
-
       <div>
         <div className="section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>Categories</span>
@@ -461,16 +682,11 @@ function Sidebar({ selectedFolder, setSelectedFolder, folders, categories, filte
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {categories.map(c => (
-            <span
-              key={c.id}
-              className={'cat-pill' + (filterCat === c.id ? ' active' : '')}
-              style={filterCat === c.id ? { borderColor: c.color, color: c.color } : {}}
-              onClick={() => setFilterCat(filterCat === c.id ? null : c.id)}
-              onContextMenu={(e) => { e.preventDefault(); if (confirm('Delete category "' + c.name + '"?')) onDeleteCategory(c.id); }}
-              title="Click to filter, right-click to delete"
-            >
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.color, display: 'inline-block' }} />
-              {c.name}
+            <span key={c.id} className={'cat-pill' + (filterCat === c.id ? ' active' : '')} style={filterCat === c.id ? { borderColor: c.color, color: c.color } : {}}
+                  onClick={() => setFilterCat(filterCat === c.id ? null : c.id)}
+                  onContextMenu={(e) => { e.preventDefault(); if (confirm('Delete category "' + c.name + '"?')) onDeleteCategory(c.id); }}
+                  title="Click to filter, right-click to delete">
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.color, display: 'inline-block' }} /> {c.name}
             </span>
           ))}
           {categories.length === 0 && <span style={{ color: 'var(--muted)', fontSize: 12 }}>No categories yet.</span>}
@@ -505,11 +721,8 @@ function NewWorkForm({ folders, categories, onCreate, onClose, defaultFolderId, 
             {categories.map(c => {
               const active = cats.includes(c.id);
               return (
-                <span key={c.id} className={'cat-pill' + (active ? ' active' : '')}
-                      style={active ? { borderColor: c.color, color: c.color } : {}}
-                      onClick={() => setCats(active ? cats.filter(x => x !== c.id) : [...cats, c.id])}>
-                  {c.name}
-                </span>
+                <span key={c.id} className={'cat-pill' + (active ? ' active' : '')} style={active ? { borderColor: c.color, color: c.color } : {}}
+                      onClick={() => setCats(active ? cats.filter(x => x !== c.id) : [...cats, c.id])}>{c.name}</span>
               );
             })}
           </div>
@@ -575,6 +788,314 @@ function RenameFolderForm({ folder, onRename, onClose }) {
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={!name.trim()} onClick={() => onRename(name.trim())}>Rename</button>
       </div>
+    </div>
+  );
+}
+
+function SimpleNoteForm({ placeholder, onSave, onClose }) {
+  const [name, setName] = useState('');
+  const [desc, setDesc] = useState('');
+  return (
+    <div>
+      <label>Name</label>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder} autoFocus />
+      <label style={{ marginTop: 8 }}>Description</label>
+      <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={4} />
+      <div className="modal-actions">
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={!name.trim()} onClick={() => onSave(name.trim(), desc)}>Save</button>
+      </div>
+    </div>
+  );
+}
+
+function ThroughlineForm({ onCreate, onClose }) {
+  const [label, setLabel] = useState('');
+  return (
+    <div>
+      <label>Throughline name</label>
+      <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Main plot, Subplot A" autoFocus />
+      <div className="modal-actions">
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={!label.trim()} onClick={() => onCreate(label.trim())}>Add</button>
+      </div>
+    </div>
+  );
+}
+
+function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, setModal }) {
+  const chars = novelNotes.characters || [];
+  const locs = novelNotes.locations || [];
+  const lore = novelNotes.lore || [];
+  return (
+    <div style={{ marginTop: 12, padding: 12, background: 'var(--panel)', borderRadius: 10, border: '1px solid var(--border-soft)' }}>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+        <button className={'btn sm' + (notesSubTab === 'characters' ? ' primary' : '')} onClick={() => setNotesSubTab('characters')}>Characters ({chars.length})</button>
+        <button className={'btn sm' + (notesSubTab === 'locations' ? ' primary' : '')} onClick={() => setNotesSubTab('locations')}>Locations ({locs.length})</button>
+        <button className={'btn sm' + (notesSubTab === 'lore' ? ' primary' : '')} onClick={() => setNotesSubTab('lore')}>Lore ({lore.length})</button>
+        <div style={{ marginLeft: 'auto' }}>
+          {notesSubTab === 'characters' && <button className="btn sm" onClick={() => setModal({ type: 'newCharacter' })}>+ Character</button>}
+          {notesSubTab === 'locations' && <button className="btn sm" onClick={() => setModal({ type: 'newLocation' })}>+ Location</button>}
+          {notesSubTab === 'lore' && <button className="btn sm" onClick={() => setModal({ type: 'newLore' })}>+ Note</button>}
+        </div>
+      </div>
+      <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+        {notesSubTab === 'characters' && chars.map(c => (
+          <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
+            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13 }}>{c.desc}</div>
+            <button className="btn sm danger" onClick={() => setNovelNotes({ characters: chars.filter(x => x.id !== c.id) })}>Delete</button>
+          </div>
+        ))}
+        {notesSubTab === 'locations' && locs.map(c => (
+          <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
+            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13 }}>{c.desc}</div>
+            <button className="btn sm danger" onClick={() => setNovelNotes({ locations: locs.filter(x => x.id !== c.id) })}>Delete</button>
+          </div>
+        ))}
+        {notesSubTab === 'lore' && lore.map(c => (
+          <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
+            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13 }}>{c.desc}</div>
+            <button className="btn sm danger" onClick={() => setNovelNotes({ lore: lore.filter(x => x.id !== c.id) })}>Delete</button>
+          </div>
+        ))}
+        {((notesSubTab === 'characters' && chars.length === 0) || (notesSubTab === 'locations' && locs.length === 0) || (notesSubTab === 'lore' && lore.length === 0)) && (
+          <div style={{ color: 'var(--muted)', fontSize: 13, padding: 8 }}>None yet.</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PlanningPanel({ planning, setPlanning, chapters }) {
+  const rows = planning.rows || [];
+  const cells = planning.cells || {};
+  const updateCell = (rid, cid, val) => {
+    const next = { ...cells };
+    if (!next[rid]) next[rid] = {};
+    next[rid][cid] = val;
+    setPlanning({ cells: next });
+  };
+  const moveRow = (i, dir) => {
+    const next = [...rows];
+    const j = i + dir;
+    if (j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    setPlanning({ rows: next });
+  };
+  const deleteRow = (rid) => setPlanning({ rows: rows.filter(r => r.id !== rid) });
+  return (
+    <div style={{ marginTop: 12, padding: 12, background: 'var(--panel)', borderRadius: 10, border: '1px solid var(--border-soft)', overflowX: 'auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <strong>Planning grid</strong>
+        <button className="btn sm" onClick={() => {}}>+ Throughline</button>
+      </div>
+      {rows.length === 0 ? (
+        <div style={{ color: 'var(--muted)', fontSize: 13 }}>Add a throughline to start. <button className="btn sm" onClick={() => setPlanning({ rows: [...rows, { id: uid(), label: 'New thread' }] })}>+ Throughline</button></div>
+      ) : (
+        <table style={{ borderCollapse: 'collapse', minWidth: 400 }}>
+          <thead>
+            <tr>
+              <th style={{ textAlign: 'left', padding: 6, borderBottom: '1px solid var(--border)' }}>Thread</th>
+              {chapters.map(c => <th key={c.id} style={{ padding: 6, borderBottom: '1px solid var(--border)', fontSize: 12, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.title}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.id}>
+                <td style={{ padding: 6, borderRight: '1px solid var(--border-soft)', whiteSpace: 'nowrap' }}>
+                  <input value={r.label} onChange={(e) => setPlanning({ rows: rows.map(x => x.id === r.id ? { ...x, label: e.target.value } : x) })} style={{ width: 120 }} />
+                  <button className="btn sm" onClick={() => moveRow(i, -1)}>↑</button>
+                  <button className="btn sm" onClick={() => moveRow(i, 1)}>↓</button>
+                  <button className="btn sm danger" onClick={() => deleteRow(r.id)}>×</button>
+                </td>
+                {chapters.map(c => (
+                  <td key={c.id} style={{ padding: 4 }}>
+                    <input value={(cells[r.id] || {})[c.id] || ''} onChange={(e) => updateCell(r.id, c.id, e.target.value)} style={{ width: 100, fontSize: 12 }} placeholder="…" />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div style={{ marginTop: 8 }}>
+        <button className="btn sm" onClick={() => setPlanning({ rows: [...rows, { id: uid(), label: 'New thread' }] })}>+ Throughline</button>
+      </div>
+    </div>
+  );
+}
+
+function GoalsPanel({ stats, goals, setGoal, totalWords, works }) {
+  const dailyGoal = goals.daily || 0;
+  const monthlyGoal = goals.monthly || 0;
+  const projectWords = goals.projectWords || 0;
+  const deadline = goals.deadline || '';
+  const todayWords = stats.todayWords || 0;
+  const pct = dailyGoal > 0 ? Math.min(100, Math.round((todayWords / dailyGoal) * 100)) : 0;
+  const history = stats.history || {};
+  const last30 = Array.from({ length: 30 }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() - (29 - i));
+    const k = d.toISOString().slice(0, 10);
+    return { k, v: history[k] || 0 };
+  });
+  const maxV = Math.max(1, ...last30.map(x => x.v));
+  const weekWords = last30.slice(-7).reduce((s, x) => s + x.v, 0);
+  const monthWords = last30.reduce((s, x) => s + x.v, 0);
+  return (
+    <div style={{ marginTop: 12, padding: 12, background: 'var(--panel)', borderRadius: 10, border: '1px solid var(--border-soft)' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div>
+          <label>Daily word goal</label>
+          <input type="number" value={dailyGoal} onChange={(e) => setGoal({ daily: +e.target.value })} />
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Today: {todayWords} / {dailyGoal || '—'} ({pct}%)</div>
+          <div style={{ height: 6, background: 'var(--panel-2)', borderRadius: 3, marginTop: 4, overflow: 'hidden' }}>
+            <div style={{ width: pct + '%', height: '100%', background: 'var(--accent)' }} />
+          </div>
+        </div>
+        <div>
+          <label>Monthly word goal</label>
+          <input type="number" value={monthlyGoal} onChange={(e) => setGoal({ monthly: +e.target.value })} />
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>This month: {monthWords} / {monthlyGoal || '—'}</div>
+        </div>
+        <div>
+          <label>Project word goal</label>
+          <input type="number" value={projectWords} onChange={(e) => setGoal({ projectWords: +e.target.value })} />
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Total: {totalWords} / {projectWords || '—'}</div>
+        </div>
+        <div>
+          <label>Project deadline</label>
+          <input type="date" value={deadline} onChange={(e) => setGoal({ deadline: e.target.value })} />
+        </div>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <strong>Streaks</strong>
+        <div style={{ fontSize: 13, color: 'var(--muted)' }}>Current: {stats.streak || 0} days · Longest: {stats.longestStreak || 0} days</div>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <strong>Last 30 days</strong>
+        <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 60, marginTop: 4 }}>
+          {last30.map(x => (
+            <div key={x.k} title={x.k + ': ' + x.v} style={{ flex: 1, height: Math.max(2, (x.v / maxV) * 60), background: x.v > 0 ? 'var(--accent)' : 'var(--panel-2)', borderRadius: 2 }} />
+          ))}
+        </div>
+      </div>
+      <div style={{ marginTop: 12, fontSize: 13, color: 'var(--muted)' }}>
+        Week: {weekWords} words · Month: {monthWords} words · Year total words: {totalWords}
+      </div>
+    </div>
+  );
+}
+
+function SprintPanel({ works, selectedWork, updateWork, showToast }) {
+  const [minutes, setMinutes] = useState(15);
+  const [wordGoal, setWordGoal] = useState(0);
+  const [running, setRunning] = useState(false);
+  const [remaining, setRemaining] = useState(0);
+  const [startWords, setStartWords] = useState(0);
+  const [startTotal, setStartTotal] = useState(0);
+  const intervalRef = useRef(null);
+  useEffect(() => () => clearInterval(intervalRef.current), []);
+  const start = () => {
+    const w = works.find(x => x.id === selectedWork);
+    setStartWords(w ? countWords(w.content) : 0);
+    setStartTotal(works.reduce((s, x) => s + countWords(x.content), 0));
+    setRemaining(minutes * 60);
+    setRunning(true);
+    intervalRef.current = setInterval(() => {
+      setRemaining(r => {
+        if (r <= 1) { clearInterval(intervalRef.current); setRunning(false); showToast('Sprint finished!'); return 0; }
+        return r - 1;
+      });
+    }, 1000);
+  };
+  const stop = () => { clearInterval(intervalRef.current); setRunning(false); };
+  const w = works.find(x => x.id === selectedWork);
+  const nowWords = w ? countWords(w.content) : 0;
+  const written = nowWords - startWords;
+  const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
+  const ss = String(remaining % 60).padStart(2, '0');
+  return (
+    <div style={{ marginTop: 12, padding: 12, background: 'var(--panel)', borderRadius: 10, border: '1px solid var(--border-soft)' }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <label>Minutes</label>
+        <input type="number" value={minutes} onChange={(e) => setMinutes(+e.target.value)} disabled={running} style={{ width: 60 }} />
+        <label>Word goal (optional)</label>
+        <input type="number" value={wordGoal} onChange={(e) => setWordGoal(+e.target.value)} disabled={running} style={{ width: 80 }} />
+        {!running ? <button className="btn primary" onClick={start}>Start sprint</button> : <button className="btn danger" onClick={stop}>Stop</button>}
+      </div>
+      {running && (
+        <div style={{ marginTop: 12, textAlign: 'center' }}>
+          <div style={{ fontSize: 32, fontWeight: 700 }}>{mm}:{ss}</div>
+          <div style={{ color: 'var(--muted)' }}>Words this sprint: {written}{wordGoal ? ' / ' + wordGoal : ''}</div>
+        </div>
+      )}
+      {!running && remaining === 0 && startWords !== 0 && (
+        <div style={{ marginTop: 8, color: 'var(--muted)' }}>Last sprint: {written} words.</div>
+      )}
+    </div>
+  );
+}
+
+function VersionsPanel({ work, restoreVersion }) {
+  const versions = work?.versions || [];
+  return (
+    <div style={{ marginTop: 12, padding: 12, background: 'var(--panel)', borderRadius: 10, border: '1px solid var(--border-soft)' }}>
+      <strong>Version history</strong>
+      {versions.length === 0 && <div style={{ color: 'var(--muted)', fontSize: 13, marginTop: 4 }}>No saved versions yet.</div>}
+      <div style={{ maxHeight: 200, overflowY: 'auto', marginTop: 8 }}>
+        {versions.map(v => (
+          <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between', padding: 6, borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
+            <span>{new Date(v.createdAt).toLocaleString()} · {v.wordCount} words</span>
+            <button className="btn sm" onClick={() => restoreVersion(work.id, v.id)}>Restore</button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CommentsPanel({ work, addComment, toggleComment, deleteComment }) {
+  const [text, setText] = useState('');
+  const comments = work?.comments || [];
+  return (
+    <div style={{ marginTop: 12, padding: 12, background: 'var(--panel)', borderRadius: 10, border: '1px solid var(--border-soft)' }}>
+      <strong>Comments</strong>
+      <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment…" style={{ flex: 1 }} />
+        <button className="btn sm primary" onClick={() => { if (text.trim()) { addComment(work.id, text.trim()); setText(''); } }}>Add</button>
+      </div>
+      <div style={{ maxHeight: 200, overflowY: 'auto', marginTop: 8 }}>
+        {comments.map(c => (
+          <div key={c.id} style={{ padding: 6, borderBottom: '1px solid var(--border-soft)', opacity: c.resolved ? 0.5 : 1 }}>
+            <div style={{ fontSize: 13 }}>{c.text}</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+              <button className="btn sm" onClick={() => toggleComment(work.id, c.id)}>{c.resolved ? 'Unresolve' : 'Resolve'}</button>
+              <button className="btn sm danger" onClick={() => deleteComment(work.id, c.id)}>Delete</button>
+            </div>
+          </div>
+        ))}
+        {comments.length === 0 && <div style={{ color: 'var(--muted)', fontSize: 13, marginTop: 4 }}>No comments.</div>}
+      </div>
+    </div>
+  );
+}
+
+function FlowWidget({ stats, goals, totalWords, open, setOpen }) {
+  return (
+    <div style={{ position: 'fixed', bottom: 16, right: 16, zIndex: 40 }}>
+      {!open && <button className="btn primary" onClick={() => setOpen(true)}>Flow</button>}
+      {open && (
+        <div style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, width: 260, boxShadow: '0 8px 24px rgba(0,0,0,0.4)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong>Flow</strong>
+            <button className="btn sm" onClick={() => setOpen(false)}>×</button>
+          </div>
+          <div style={{ fontSize: 13, marginTop: 6 }}>Today: {stats.todayWords || 0} / {goals.daily || '—'}</div>
+          <div style={{ fontSize: 13 }}>Streak: {stats.streak || 0} days</div>
+          <div style={{ fontSize: 13 }}>Total: {totalWords} words</div>
+          <div style={{ fontSize: 13 }}>Project goal: {goals.projectWords || '—'}</div>
+        </div>
+      )}
     </div>
   );
 }
