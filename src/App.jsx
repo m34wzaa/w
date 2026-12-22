@@ -4,7 +4,9 @@ const STORAGE_KEY = 'w:data:v2';
 
 const TYPES = [
   { id: 'novel', label: 'Novel', icon: '📖' },
+  { id: 'part', label: 'Part', icon: '📘' },
   { id: 'chapter', label: 'Chapter', icon: '📑' },
+  { id: 'scene', label: 'Scene', icon: '🎬' },
   { id: 'short', label: 'Short story', icon: '📜' },
   { id: 'poem', label: 'Poem', icon: '🌸' },
   { id: 'note', label: 'Note', icon: '✏️' },
@@ -13,8 +15,13 @@ const TYPES = [
 const FOLDER_KINDS = [
   { id: 'general', label: 'General', icon: '📁' },
   { id: 'novel', label: 'Novel', icon: '📚' },
+  { id: 'series', label: 'Series', icon: '🗂️' },
   { id: 'poetry', label: 'Poetry', icon: '🌿' },
   { id: 'short', label: 'Short stories', icon: '🍂' },
+  { id: 'collection', label: 'Collection', icon: '📦' },
+  { id: 'drafts', label: 'Drafts', icon: '✏️' },
+  { id: 'research', label: 'Research', icon: '🔍' },
+  { id: 'archive', label: 'Archive', icon: '🗄️' },
 ];
 
 function uid() {
@@ -109,6 +116,11 @@ export default function App() {
         (w.content || '').toLowerCase().includes(q)
       );
     }
+    const folder = selectedFolder ? folders.find(f => f.id === selectedFolder) : null;
+    const novelish = folder && (folder.kind === 'novel' || folder.kind === 'series');
+    if (novelish) {
+      return list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    }
     return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }, [works, selectedFolder, filterType, filterCat, search, folders]);
 
@@ -130,9 +142,15 @@ export default function App() {
   }, [showToast]);
 
   const createWork = useCallback((payload) => {
+    let title = (payload.title || '').trim();
+    if (!title && payload.type === 'chapter' && payload.folderId) {
+      const n = works.filter(wk => wk.folderId === payload.folderId && wk.type === 'chapter').length + 1;
+      title = 'Chapter ' + n;
+    }
+    if (!title) title = 'Untitled';
     const w = {
       id: uid(),
-      title: payload.title || 'Untitled',
+      title,
       type: payload.type || 'note',
       folderId: payload.folderId || null,
       categories: payload.categories || [],
@@ -297,7 +315,7 @@ export default function App() {
     return (
       <>
         <Modal open={modal?.type === 'newWork'} title="New work" onClose={() => setModal(null)}>
-          <NewWorkForm folders={folders} categories={categories} onCreate={createWork} onClose={() => setModal(null)} />
+          <NewWorkForm folders={folders} categories={categories} onCreate={createWork} onClose={() => setModal(null)} defaultFolderId={modal?.payload?.defaultFolderId} defaultType={modal?.payload?.defaultType} />
         </Modal>
         <Modal open={modal?.type === 'newFolder'} title="New folder" onClose={() => setModal(null)}>
           <NewFolderForm folders={folders} onCreate={createFolder} onClose={() => setModal(null)} />
@@ -331,12 +349,17 @@ export default function App() {
                 {selectedFolder ? folders.find(f => f.id === selectedFolder)?.name : 'All works'}
               </div>
               <div className="view-sub">
-                {visibleWorks.length} {visibleWorks.length === 1 ? 'piece' : 'pieces'}
+                {visibleWorks.length}               {visibleWorks.length === 1 ? 'piece' : 'pieces'}
                 {filterType !== 'all' && ` · ${TYPES.find(t => t.id === filterType)?.label}`}
                 {filterCat && ` · ${categories.find(c => c.id === filterCat)?.name}`}
               </div>
             </div>
-            <button className="btn primary" onClick={() => setModal({ type: 'newWork' })}>+ New work</button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {selectedFolder && (folders.find(f => f.id === selectedFolder)?.kind === 'novel' || folders.find(f => f.id === selectedFolder)?.kind === 'series') && (
+                <button className="btn" onClick={() => setModal({ type: 'newWork', payload: { defaultFolderId: selectedFolder, defaultType: 'chapter' } })}>+ Chapter</button>
+              )}
+              <button className="btn primary" onClick={() => setModal({ type: 'newWork' })}>+ New work</button>
+            </div>
           </div>
 
           {visibleWorks.length === 0 ? (
@@ -457,10 +480,10 @@ function Sidebar({ selectedFolder, setSelectedFolder, folders, categories, filte
   );
 }
 
-function NewWorkForm({ folders, categories, onCreate, onClose }) {
+function NewWorkForm({ folders, categories, onCreate, onClose, defaultFolderId, defaultType }) {
   const [title, setTitle] = useState('');
-  const [type, setType] = useState('note');
-  const [folderId, setFolderId] = useState('');
+  const [type, setType] = useState(defaultType || 'note');
+  const [folderId, setFolderId] = useState(defaultFolderId || '');
   const [cats, setCats] = useState([]);
   return (
     <div>
@@ -494,7 +517,7 @@ function NewWorkForm({ folders, categories, onCreate, onClose }) {
       )}
       <div className="modal-actions">
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" onClick={() => onCreate({ title: title || 'Untitled', type, folderId: folderId || null, categories: cats })}>Create</button>
+        <button className="btn primary" onClick={() => onCreate({ title: title.trim(), type, folderId: folderId || null, categories: cats })}>Create</button>
       </div>
     </div>
   );
