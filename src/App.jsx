@@ -399,7 +399,7 @@ export default function App() {
           <NewWorkForm folders={folders} categories={categories} onCreate={createWork} onClose={() => setModal(null)} defaultFolderId={modal?.payload?.defaultFolderId} defaultType={modal?.payload?.defaultType} />
         </Modal>
         <Modal open={modal?.type === 'newFolder'} title="New folder" onClose={() => setModal(null)}>
-          <NewFolderForm folders={folders} onCreate={createFolder} onClose={() => setModal(null)} />
+          <NewFolderForm folders={folders} onCreate={createFolder} onClose={() => setModal(null)} defaultKind={modal?.payload?.defaultKind} />
         </Modal>
         <Modal open={modal?.type === 'newCategory'} title="New category" onClose={() => setModal(null)}>
           <NewCategoryForm onCreate={createCategory} onClose={() => setModal(null)} />
@@ -418,6 +418,15 @@ export default function App() {
         </Modal>
         <Modal open={modal?.type === 'newNotebookNote'} title="New notebook note" onClose={() => setModal(null)}>
           <SimpleNoteForm placeholder="Note title" onSave={(name, desc) => { setNovelNotes({ notes: [...(novelNotes.notes || []), { id: uid(), name, desc, createdAt: Date.now() }] }); setModal(null); showToast('Added'); }} onClose={() => setModal(null)} />
+        </Modal>
+        <Modal open={modal?.type === 'help'} title="How to add chapters" onClose={() => setModal(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 14, lineHeight: 1.6 }}>
+            <p>1. Create a folder: click “+ Folder”, name it, and set Kind to “Novel”.</p>
+            <p>2. Click the folder in the sidebar, then “Open studio”.</p>
+            <p>3. In Manuscript mode, click “+ New chapter” (top bar or sidebar).</p>
+            <p>Chapters are saved automatically and listed on the left in order.</p>
+            <div className="modal-actions"><button className="btn primary" onClick={() => setModal(null)}>Got it</button></div>
+          </div>
         </Modal>
         <Modal open={modal?.type === 'newThroughline'} title="New throughline (plot thread)" onClose={() => setModal(null)}>
           <ThroughlineForm onCreate={(label) => { const rows = [...(planning.rows || []), { id: uid(), label }]; setPlanning({ rows }); setModal(null); }} onClose={() => setModal(null)} />
@@ -449,7 +458,7 @@ export default function App() {
         <TopBar search={search} setSearch={setSearch} onNewWork={() => {
           if (studioMode === 'notebook') setModal({ type: 'newNotebookNote' });
           else setModal({ type: 'newWork', payload: { defaultFolderId: studioNovel, defaultType: 'chapter' } });
-        }} onNewFolder={() => setModal({ type: 'newFolder' })} theme={prefs.theme} setTheme={setTheme} />
+        }} onNewFolder={() => setModal({ type: 'newFolder' })} onNewChapter={newChapter} theme={prefs.theme} setTheme={setTheme} help={() => setModal({ type: 'help' })} />
         {!focusMode && (
           <div className="sidebar">
             <div className="section-title">Novel</div>
@@ -473,7 +482,7 @@ export default function App() {
                     <div style={{ color: 'var(--muted)', fontSize: 12, padding: '4px 10px' }}>No chapters yet.</div>
                   )}
                 </div>
-                <button className="btn sm primary" style={{ marginTop: 8 }} onClick={newChapter}>+ New chapter</button>
+                <button className="btn primary" style={{ marginTop: 8, width: '100%', justifyContent: 'center' }} onClick={newChapter}>+ New chapter</button>
                 <button className="btn sm" style={{ marginTop: 4 }} onClick={() => setModal({ type: 'newWork', payload: { defaultFolderId: studioNovel, defaultType: 'scene' } })}>+ Scene</button>
                 <div style={{ marginTop: 12 }}>
                   <button className="btn sm" onClick={() => exportNovel(studioNovel, 'txt')}>Export novel</button>
@@ -589,7 +598,15 @@ export default function App() {
   // ---------- LIBRARY VIEW ----------
   return (
     <div className="app">
-      <TopBar search={search} setSearch={setSearch} onNewWork={() => setModal({ type: 'newWork' })} onNewFolder={() => setModal({ type: 'newFolder' })} theme={prefs.theme} setTheme={setTheme} />
+      <TopBar search={search} setSearch={setSearch} onNewWork={() => setModal({ type: 'newWork' })} onNewFolder={() => setModal({ type: 'newFolder' })} onNewChapter={() => {
+        const f = selectedFolder ? folders.find(x => x.id === selectedFolder) : null;
+        if (f && (f.kind === 'novel' || f.kind === 'series')) {
+          setStudioNovel(selectedFolder); setView('studio'); setStudioMode('manuscript');
+          setModal({ type: 'newWork', payload: { defaultFolderId: selectedFolder, defaultType: 'chapter' } });
+        } else {
+          setModal({ type: 'newFolder', payload: { defaultKind: 'novel' } });
+        }
+      }} theme={prefs.theme} setTheme={setTheme} help={() => setModal({ type: 'help' })} />
       <Sidebar
         selectedFolder={selectedFolder} setSelectedFolder={(v) => { setSelectedFolder(v); setSelectedWork(null); setView('library'); }}
         folders={folders} categories={categories} filterCat={filterCat} setFilterCat={setFilterCat}
@@ -613,7 +630,23 @@ export default function App() {
             </div>
           </div>
           {visibleWorks.length === 0 ? (
-            <div className="empty"><h3>Nothing here yet</h3><p>Create your first piece, or try a different filter.</p><button className="btn primary" onClick={() => setModal({ type: 'newWork' })}>+ New work</button></div>
+            <div className="empty">
+              <h3>Nothing here yet</h3>
+              {folders.length === 0 ? (
+                <>
+                  <p>To write a novel with chapters: create a Novel folder, open it, then add chapters.</p>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                    <button className="btn" onClick={() => setModal({ type: 'newFolder', payload: { defaultKind: 'novel' } })}>+ Novel folder</button>
+                    <button className="btn" onClick={() => setModal({ type: 'help' })}>How to add chapters</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>Create your first piece, or try a different filter.</p>
+                  <button className="btn primary" onClick={() => setModal({ type: 'newWork' })}>+ New work</button>
+                </>
+              )}
+            </div>
           ) : (
             <div className="work-grid">
               {visibleWorks.map(w => {
@@ -675,7 +708,7 @@ export default function App() {
 }
 
 // ---------- Sub-components ----------
-function TopBar({ search, setSearch, onNewWork, onNewFolder, theme, setTheme }) {
+function TopBar({ search, setSearch, onNewWork, onNewFolder, onNewChapter, theme, setTheme, help }) {
   return (
     <div className="topbar">
       <div className="brand">
@@ -689,8 +722,10 @@ function TopBar({ search, setSearch, onNewWork, onNewFolder, theme, setTheme }) 
         <select value={theme} onChange={(e) => setTheme(e.target.value)} style={{ width: 120 }}>
           {THEMES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
         </select>
+        {onNewChapter && <button className="btn primary" onClick={onNewChapter}>+ New chapter</button>}
         <button className="btn" onClick={onNewFolder}>+ Folder</button>
         <button className="btn primary" onClick={onNewWork}>+ Work</button>
+        {help && <button className="btn" onClick={help} title="How to add chapters">?</button>}
       </div>
     </div>
   );
@@ -777,9 +812,9 @@ function NewWorkForm({ folders, categories, onCreate, onClose, defaultFolderId, 
   );
 }
 
-function NewFolderForm({ folders, onCreate, onClose }) {
+function NewFolderForm({ folders, onCreate, onClose, defaultKind }) {
   const [name, setName] = useState('');
-  const [kind, setKind] = useState('general');
+  const [kind, setKind] = useState(defaultKind || 'general');
   const [parentId, setParentId] = useState('');
   return (
     <div>
