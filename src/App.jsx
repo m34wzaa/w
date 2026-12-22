@@ -153,7 +153,7 @@ export default function App() {
   const selectedWorkObj = useMemo(() => works.find(w => w.id === selectedWork) || null, [works, selectedWork]);
 
   const visibleWorks = useMemo(() => {
-    let list = works;
+    let list = works.filter(w => w.type !== 'chapter');
     if (selectedFolder) {
       const ids = new Set();
       const collect = (fid) => { ids.add(fid); folders.filter(f => f.parentId === fid).forEach(f => collect(f.id)); };
@@ -665,6 +665,20 @@ export default function App() {
               <button className="btn primary" onClick={() => setModal({ type: 'newWork' })}>+ New work</button>
             </div>
           </div>
+          {!selectedFolder && folders.length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <div className="section-title">Folders</div>
+              <div className="work-grid">
+                {folders.filter(f => !f.parentId).map(f => (
+                  <div key={f.id} className="work-card" onClick={() => { setSelectedFolder(f.id); setSelectedWork(null); }} style={{ cursor: 'pointer' }}>
+                    <div className="type-badge">{(FOLDER_KINDS.find(k => k.id === f.kind) || FOLDER_KINDS[0]).icon} Folder</div>
+                    <div className="title">{f.name}</div>
+                    <div className="preview">{workCountInFolder(f.id)} pieces</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {visibleWorks.length === 0 ? (
             <div className="empty">
               <h3>Nothing here yet</h3>
@@ -819,7 +833,7 @@ function NewWorkForm({ folders, categories, onCreate, onClose, defaultFolderId, 
       <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="My new work" autoFocus />
       <label style={{ marginTop: 8 }}>Type</label>
       <select value={type} onChange={(e) => setType(e.target.value)}>
-        {TYPES.map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
+        {TYPES.filter(t => t.id !== 'novel').map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
       </select>
       <label style={{ marginTop: 8 }}>Folder</label>
       <select value={folderId} onChange={(e) => setFolderId(e.target.value)}>
