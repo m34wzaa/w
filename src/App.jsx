@@ -73,6 +73,7 @@ export default function App() {
   const [replaceText, setReplaceText] = useState('');
   const [flowOpen, setFlowOpen] = useState(false);
   const [studioTab, setStudioTab] = useState('notes'); // notes | planning | goals | sprint | comments | versions
+  const [showChapterChars, setShowChapterChars] = useState(false);
   const [notesSubTab, setNotesSubTab] = useState('characters');
   const [studioMode, setStudioMode] = useState('manuscript'); // manuscript | notebook
   const editorRef = useRef(null);
@@ -194,7 +195,7 @@ export default function App() {
       id: uid(), title, type: payload.type || 'note', folderId: payload.folderId || null,
       categories: payload.categories || [], content: '', order: null,
       createdAt: Date.now(), updatedAt: Date.now(),
-      comments: [], versions: [],
+      comments: [], versions: [], characters: [],
     };
     setData(d => ({ ...d, works: [w, ...d.works] }));
     setSelectedWork(w.id);
@@ -410,6 +411,27 @@ export default function App() {
         <Modal open={modal?.type === 'newCharacter'} title="New character" onClose={() => setModal(null)}>
           <SimpleNoteForm placeholder="Character name" onSave={(name, desc) => { setNovelNotes({ characters: [...(novelNotes.characters || []), { id: uid(), name, desc }] }); setModal(null); showToast('Added'); }} onClose={() => setModal(null)} />
         </Modal>
+        <Modal open={modal?.type === 'editCharacter'} title="Edit character" onClose={() => setModal(null)}>
+          {(() => {
+            const c = (novelNotes.characters || []).find(x => x.id === modal?.payload?.id);
+            if (!c) return null;
+            return <SimpleNoteForm placeholder="Character name" initialName={c.name} initialDesc={c.desc} onSave={(name, desc) => { setNovelNotes({ characters: (novelNotes.characters || []).map(x => x.id === c.id ? { ...x, name, desc } : x) }); setModal(null); showToast('Saved'); }} onClose={() => setModal(null)} />;
+          })()}
+        </Modal>
+        <Modal open={modal?.type === 'editLocation'} title="Edit location" onClose={() => setModal(null)}>
+          {(() => {
+            const c = (novelNotes.locations || []).find(x => x.id === modal?.payload?.id);
+            if (!c) return null;
+            return <SimpleNoteForm placeholder="Location name" initialName={c.name} initialDesc={c.desc} onSave={(name, desc) => { setNovelNotes({ locations: (novelNotes.locations || []).map(x => x.id === c.id ? { ...x, name, desc } : x) }); setModal(null); showToast('Saved'); }} onClose={() => setModal(null)} />;
+          })()}
+        </Modal>
+        <Modal open={modal?.type === 'editLore'} title="Edit lore" onClose={() => setModal(null)}>
+          {(() => {
+            const c = (novelNotes.lore || []).find(x => x.id === modal?.payload?.id);
+            if (!c) return null;
+            return <SimpleNoteForm placeholder="Title" initialName={c.name} initialDesc={c.desc} onSave={(name, desc) => { setNovelNotes({ lore: (novelNotes.lore || []).map(x => x.id === c.id ? { ...x, name, desc } : x) }); setModal(null); showToast('Saved'); }} onClose={() => setModal(null)} />;
+          })()}
+        </Modal>
         <Modal open={modal?.type === 'newLocation'} title="New location" onClose={() => setModal(null)}>
           <SimpleNoteForm placeholder="Location name" onSave={(name, desc) => { setNovelNotes({ locations: [...(novelNotes.locations || []), { id: uid(), name, desc }] }); setModal(null); showToast('Added'); }} onClose={() => setModal(null)} />
         </Modal>
@@ -553,13 +575,27 @@ export default function App() {
               </div>
               {!focusMode && (
                 <div className="editor-toolbar" style={{ borderTop: '1px solid var(--border-soft)', paddingTop: 10 }}>
-                  <button className="btn sm" onClick={() => setStudioTab('notes')}>Notes</button>
+                  <button className="btn sm" onClick={() => setShowChapterChars(s => !s)}>{showChapterChars ? 'Hide characters' : 'Characters'}</button>
+                <button className="btn sm" onClick={() => setStudioTab('notes')}>Notes</button>
                   <button className="btn sm" onClick={() => setStudioTab('planning')}>Planning grid</button>
                   <button className="btn sm" onClick={() => setStudioTab('goals')}>Goals & analytics</button>
                   <button className="btn sm" onClick={() => setStudioTab('sprint')}>Sprint</button>
                   <button className="btn sm" onClick={() => setStudioTab('versions')}>Versions</button>
                   <button className="btn sm" onClick={() => setStudioTab('comments')}>Comments</button>
                 </div>
+              )}
+              {!focusMode && showChapterChars && selectedWorkObj && (
+                <ChapterCharactersPanel
+                  characters={novelNotes.characters || []}
+                  selectedIds={selectedWorkObj.characters || []}
+                  onToggle={(id) => {
+                    const cur = selectedWorkObj.characters || [];
+                    const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+                    updateWork(selectedWork, { characters: next });
+                  }}
+                  onEdit={(id) => setModal({ type: 'editCharacter', payload: { id } })}
+                  onManage={() => setStudioMode('notebook')}
+                />
               )}
               {!focusMode && studioTab === 'notes' && (
                 <NotesPanel novelNotes={novelNotes} setNovelNotes={setNovelNotes} notesSubTab={notesSubTab} setNotesSubTab={setNotesSubTab} setModal={setModal} />
@@ -868,9 +904,9 @@ function RenameFolderForm({ folder, onRename, onClose }) {
   );
 }
 
-function SimpleNoteForm({ placeholder, onSave, onClose }) {
-  const [name, setName] = useState('');
-  const [desc, setDesc] = useState('');
+function SimpleNoteForm({ placeholder, onSave, onClose, initialName, initialDesc }) {
+  const [name, setName] = useState(initialName || '');
+  const [desc, setDesc] = useState(initialDesc || '');
   return (
     <div>
       <label>Name</label>
@@ -899,6 +935,39 @@ function ThroughlineForm({ onCreate, onClose }) {
   );
 }
 
+function ChapterCharactersPanel({ characters, selectedIds, onToggle, onEdit, onManage }) {
+  return (
+    <div style={{ marginTop: 10, padding: 12, background: 'var(--panel)', borderRadius: 10, border: '1px solid var(--border-soft)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <strong>Characters in this chapter</strong>
+        <button className="btn sm" onClick={onManage}>Manage in notebook</button>
+      </div>
+      {characters.length === 0 && <div style={{ color: 'var(--muted)', fontSize: 13 }}>No characters yet. Add them in the Notebook.</div>}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {characters.map(c => {
+          const inChapter = selectedIds.includes(c.id);
+          return (
+            <div key={c.id} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border-soft)', background: inChapter ? 'var(--bg-2)' : 'transparent' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={inChapter} onChange={() => onToggle(c.id)} />
+                <strong>{c.name}</strong>
+              </label>
+              {inChapter && c.desc && (
+                <div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 4, whiteSpace: 'pre-wrap', paddingLeft: 24 }}>
+                  Voice/notes: {c.desc}
+                </div>
+              )}
+              <div style={{ paddingLeft: 24, marginTop: 4 }}>
+                <button className="btn sm" onClick={() => onEdit(c.id)}>Edit note</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, setModal }) {
   const chars = novelNotes.characters || [];
   const locs = novelNotes.locations || [];
@@ -918,20 +987,29 @@ function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, se
       <div style={{ maxHeight: 260, overflowY: 'auto' }}>
         {notesSubTab === 'characters' && chars.map(c => (
           <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
-            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13 }}>{c.desc}</div>
-            <button className="btn sm danger" onClick={() => setNovelNotes({ characters: chars.filter(x => x.id !== c.id) })}>Delete</button>
+            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+              <button className="btn sm" onClick={() => setModal({ type: 'editCharacter', payload: { id: c.id } })}>Edit</button>
+              <button className="btn sm danger" onClick={() => { setNovelNotes({ characters: chars.filter(x => x.id !== c.id) }); setData(d => ({ ...d, works: d.works.map(w => ({ ...w, characters: (w.characters || []).filter(id => id !== c.id) })) })); }}>Delete</button>
+            </div>
           </div>
         ))}
         {notesSubTab === 'locations' && locs.map(c => (
           <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
-            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13 }}>{c.desc}</div>
-            <button className="btn sm danger" onClick={() => setNovelNotes({ locations: locs.filter(x => x.id !== c.id) })}>Delete</button>
+            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+              <button className="btn sm" onClick={() => setModal({ type: 'editLocation', payload: { id: c.id } })}>Edit</button>
+              <button className="btn sm danger" onClick={() => setNovelNotes({ locations: locs.filter(x => x.id !== c.id) })}>Delete</button>
+            </div>
           </div>
         ))}
         {notesSubTab === 'lore' && lore.map(c => (
           <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
-            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13 }}>{c.desc}</div>
-            <button className="btn sm danger" onClick={() => setNovelNotes({ lore: lore.filter(x => x.id !== c.id) })}>Delete</button>
+            <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+              <button className="btn sm" onClick={() => setModal({ type: 'editLore', payload: { id: c.id } })}>Edit</button>
+              <button className="btn sm danger" onClick={() => setNovelNotes({ lore: lore.filter(x => x.id !== c.id) })}>Delete</button>
+            </div>
           </div>
         ))}
         {((notesSubTab === 'characters' && chars.length === 0) || (notesSubTab === 'locations' && locs.length === 0) || (notesSubTab === 'lore' && lore.length === 0)) && (
@@ -971,7 +1049,10 @@ function NotebookView({ novelNotes, setNovelNotes, setModal }) {
             <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
               <strong>{c.name}</strong>
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
-              <button className="btn sm danger" onClick={() => setNovelNotes({ characters: chars.filter(x => x.id !== c.id) })}>Delete</button>
+              <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <button className="btn sm" onClick={() => setModal({ type: 'editCharacter', payload: { id: c.id } })}>Edit</button>
+                <button className="btn sm danger" onClick={() => { setNovelNotes({ characters: chars.filter(x => x.id !== c.id) }); setData(d => ({ ...d, works: d.works.map(w => ({ ...w, characters: (w.characters || []).filter(id => id !== c.id) })) })); }}>Delete</button>
+              </div>
             </div>
           ))}
         </div>
@@ -984,7 +1065,10 @@ function NotebookView({ novelNotes, setNovelNotes, setModal }) {
             <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
               <strong>{c.name}</strong>
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
-              <button className="btn sm danger" onClick={() => setNovelNotes({ locations: locs.filter(x => x.id !== c.id) })}>Delete</button>
+              <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <button className="btn sm" onClick={() => setModal({ type: 'editLocation', payload: { id: c.id } })}>Edit</button>
+                <button className="btn sm danger" onClick={() => setNovelNotes({ locations: locs.filter(x => x.id !== c.id) })}>Delete</button>
+              </div>
             </div>
           ))}
         </div>
@@ -997,7 +1081,10 @@ function NotebookView({ novelNotes, setNovelNotes, setModal }) {
             <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
               <strong>{c.name}</strong>
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
-              <button className="btn sm danger" onClick={() => setNovelNotes({ lore: lore.filter(x => x.id !== c.id) })}>Delete</button>
+              <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <button className="btn sm" onClick={() => setModal({ type: 'editLore', payload: { id: c.id } })}>Edit</button>
+                <button className="btn sm danger" onClick={() => setNovelNotes({ lore: lore.filter(x => x.id !== c.id) })}>Delete</button>
+              </div>
             </div>
           ))}
         </div>
