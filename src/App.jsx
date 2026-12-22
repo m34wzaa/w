@@ -180,13 +180,13 @@ export default function App() {
       const collect = (fid) => { toDelete.add(fid); d.folders.filter(f => f.parentId === fid).forEach(f => collect(f.id)); };
       collect(id);
       const parentId = d.folders.find(f => f.id === id)?.parentId || null;
+      if (selectedFolder && toDelete.has(selectedFolder)) setSelectedFolder(parentId);
       return {
         ...d,
         folders: d.folders.filter(f => !toDelete.has(f.id)),
         works: d.works.map(w => toDelete.has(w.folderId) ? { ...w, folderId: parentId } : w),
       };
     });
-    if (selectedFolder && id === selectedFolder) setSelectedFolder(null);
     showToast('Folder deleted');
   }, [selectedFolder, showToast]);
 
