@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 
-const STORAGE_KEY = 'w:data:v1';
+const STORAGE_KEY = 'w:data:v2';
 
 const TYPES = [
   { id: 'novel', label: 'Novel', icon: '📖' },
@@ -37,23 +37,7 @@ function loadState() {
 }
 
 function seedState() {
-  const f1 = { id: uid(), name: 'My first novel', kind: 'novel', parentId: null, createdAt: Date.now() };
-  const f2 = { id: uid(), name: 'Poems', kind: 'poetry', parentId: null, createdAt: Date.now() };
-  const f3 = { id: uid(), name: 'Short stories', kind: 'short', parentId: null, createdAt: Date.now() };
-  const w1 = {
-    id: uid(), title: 'Chapter 1 — The Clearing',
-    type: 'chapter', folderId: f1.id, categories: [],
-    content: 'The forest was quiet that morning.\n\nMist hung low between the pines, and somewhere a bird began to sing.',
-    createdAt: Date.now(), updatedAt: Date.now(),
-  };
-  const w2 = {
-    id: uid(), title: 'Morning Walk',
-    type: 'poem', folderId: f2.id, categories: [],
-    content: 'Soft light on wet leaves,\nthe path remembers rain.\nI walk and the woods\nkeep time with me.',
-    createdAt: Date.now(), updatedAt: Date.now(),
-  };
-  const c1 = { id: uid(), name: 'Draft', color: '#7fb069' };
-  return { folders: [f1, f2, f3], works: [w1, w2], categories: [c1] };
+  return { folders: [], works: [], categories: [] };
 }
 
 function Modal({ open, title, children, onClose }) {
