@@ -722,7 +722,7 @@ export default function App() {
                 <input className="editor-title" value={selectedWorkObj.title} onChange={(e) => updateWork(selectedWork, { title: e.target.value })} placeholder="Untitled" />
                 <div className="editor-toolbar">
                   <select value={selectedWorkObj.type} onChange={(e) => updateWork(selectedWork, { type: e.target.value })}>
-                    {TYPES.map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
+                    {TYPES.filter(t => t.id !== 'novel').map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
                   </select>
                   <select value={selectedWorkObj.folderId || ''} onChange={(e) => updateWork(selectedWork, { folderId: e.target.value || null })}>
                     <option value="">Unfiled</option>
