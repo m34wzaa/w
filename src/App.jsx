@@ -3,25 +3,25 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 const STORAGE_KEY = 'w:data:v3';
 
 const TYPES = [
-  { id: 'novel', label: 'Novel', icon: '📖' },
-  { id: 'part', label: 'Part', icon: '📘' },
-  { id: 'chapter', label: 'Chapter', icon: '📑' },
-  { id: 'scene', label: 'Scene', icon: '🎬' },
-  { id: 'short', label: 'Short story', icon: '📜' },
-  { id: 'poem', label: 'Poem', icon: '🌸' },
-  { id: 'note', label: 'Note', icon: '✏️' },
+  { id: 'novel', label: 'Novel', icon: ' ' },
+  { id: 'part', label: 'Part', icon: ' ' },
+  { id: 'chapter', label: 'Chapter', icon: ' ' },
+  { id: 'scene', label: 'Scene', icon: ' ' },
+  { id: 'short', label: 'Short story', icon: ' ' },
+  { id: 'poem', label: 'Poem', icon: ' ' },
+  { id: 'note', label: 'Note', icon: ' ' },
 ];
 
 const FOLDER_KINDS = [
-  { id: 'general', label: 'General', icon: '📁' },
-  { id: 'novel', label: 'Novel', icon: '📚' },
-  { id: 'series', label: 'Series', icon: '🗂️' },
-  { id: 'poetry', label: 'Poetry', icon: '🌿' },
-  { id: 'short', label: 'Short stories', icon: '🍂' },
-  { id: 'collection', label: 'Collection', icon: '📦' },
-  { id: 'drafts', label: 'Drafts', icon: '✏️' },
-  { id: 'research', label: 'Research', icon: '🔍' },
-  { id: 'archive', label: 'Archive', icon: '🗄️' },
+  { id: 'general', label: 'General', icon: ' ' },
+  { id: 'novel', label: 'Novel', icon: ' ' },
+  { id: 'series', label: 'Series', icon: ' ' },
+  { id: 'poetry', label: 'Poetry', icon: ' ' },
+  { id: 'short', label: 'Short stories', icon: ' ' },
+  { id: 'collection', label: 'Collection', icon: ' ' },
+  { id: 'drafts', label: 'Drafts', icon: ' ' },
+  { id: 'research', label: 'Research', icon: ' ' },
+  { id: 'archive', label: 'Archive', icon: ' ' },
 ];
 
 const FONTS = [
