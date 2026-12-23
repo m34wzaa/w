@@ -74,6 +74,8 @@ export default function App() {
   const [flowOpen, setFlowOpen] = useState(false);
   const [studioTab, setStudioTab] = useState('notes'); // notes | planning | goals | sprint | comments | versions
   const [showChapterChars, setShowChapterChars] = useState(false);
+  const [showChapterLocs, setShowChapterLocs] = useState(false);
+  const [showChapterLore, setShowChapterLore] = useState(false);
   const [notesSubTab, setNotesSubTab] = useState('characters');
   const [studioMode, setStudioMode] = useState('manuscript'); // manuscript | notebook
   const editorRef = useRef(null);
@@ -195,7 +197,7 @@ export default function App() {
       id: uid(), title, type: payload.type || 'note', folderId: payload.folderId || null,
       categories: payload.categories || [], content: '', order: null,
       createdAt: Date.now(), updatedAt: Date.now(),
-      comments: [], versions: [], characters: [],
+      comments: [], versions: [], characters: [], locations: [], lore: [],
     };
     setData(d => ({ ...d, works: [w, ...d.works] }));
     setSelectedWork(w.id);
@@ -598,6 +600,8 @@ export default function App() {
               {!focusMode && (
                 <div className="editor-toolbar" style={{ borderTop: '1px solid var(--border-soft)', paddingTop: 10 }}>
                   <button className="btn sm" onClick={() => setShowChapterChars(s => !s)}>{showChapterChars ? 'Hide characters' : 'Characters'}</button>
+                  <button className="btn sm" onClick={() => setShowChapterLocs(s => !s)}>{showChapterLocs ? 'Hide places' : 'Places'}</button>
+                  <button className="btn sm" onClick={() => setShowChapterLore(s => !s)}>{showChapterLore ? 'Hide lore' : 'Lore'}</button>
                 <button className="btn sm" onClick={() => setStudioTab('notes')}>Notes</button>
                   <button className="btn sm" onClick={() => setStudioTab('planning')}>Planning grid</button>
                   <button className="btn sm" onClick={() => setStudioTab('goals')}>Goals & analytics</button>
@@ -607,8 +611,9 @@ export default function App() {
                 </div>
               )}
               {!focusMode && showChapterChars && selectedWorkObj && (
-                <ChapterCharactersPanel
-                  characters={novelNotes.characters || []}
+                <ChapterItemsPanel
+                  title="Characters in this chapter"
+                  items={novelNotes.characters || []}
                   selectedIds={selectedWorkObj.characters || []}
                   onToggle={(id) => {
                     const cur = selectedWorkObj.characters || [];
@@ -616,6 +621,34 @@ export default function App() {
                     updateWork(selectedWork, { characters: next });
                   }}
                   onEdit={(id) => setModal({ type: 'editCharacter', payload: { id } })}
+                  onManage={() => setStudioMode('notebook')}
+                />
+              )}
+              {!focusMode && showChapterLocs && selectedWorkObj && (
+                <ChapterItemsPanel
+                  title="Places in this chapter"
+                  items={novelNotes.locations || []}
+                  selectedIds={selectedWorkObj.locations || []}
+                  onToggle={(id) => {
+                    const cur = selectedWorkObj.locations || [];
+                    const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+                    updateWork(selectedWork, { locations: next });
+                  }}
+                  onEdit={(id) => setModal({ type: 'editLocation', payload: { id } })}
+                  onManage={() => setStudioMode('notebook')}
+                />
+              )}
+              {!focusMode && showChapterLore && selectedWorkObj && (
+                <ChapterItemsPanel
+                  title="Lore in this chapter"
+                  items={novelNotes.lore || []}
+                  selectedIds={selectedWorkObj.lore || []}
+                  onToggle={(id) => {
+                    const cur = selectedWorkObj.lore || [];
+                    const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+                    updateWork(selectedWork, { lore: next });
+                  }}
+                  onEdit={(id) => setModal({ type: 'editLore', payload: { id } })}
                   onManage={() => setStudioMode('notebook')}
                 />
               )}
@@ -972,16 +1005,16 @@ function ThroughlineForm({ onCreate, onClose }) {
   );
 }
 
-function ChapterCharactersPanel({ characters, selectedIds, onToggle, onEdit, onManage }) {
+function ChapterItemsPanel({ title, items, selectedIds, onToggle, onEdit, onManage }) {
   return (
     <div style={{ marginTop: 10, padding: 12, background: 'var(--panel)', borderRadius: 10, border: '1px solid var(--border-soft)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <strong>Characters in this chapter</strong>
+        <strong>{title}</strong>
         <button className="btn sm" onClick={onManage}>Manage in notebook</button>
       </div>
-      {characters.length === 0 && <div style={{ color: 'var(--muted)', fontSize: 13 }}>No characters yet. Add them in the Notebook.</div>}
+      {items.length === 0 && <div style={{ color: 'var(--muted)', fontSize: 13 }}>None yet. Add them in the Notebook.</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {characters.map(c => {
+        {items.map(c => {
           const inChapter = selectedIds.includes(c.id);
           return (
             <div key={c.id} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border-soft)', background: inChapter ? 'var(--bg-2)' : 'transparent' }}>
@@ -991,7 +1024,7 @@ function ChapterCharactersPanel({ characters, selectedIds, onToggle, onEdit, onM
               </label>
               {inChapter && c.desc && (
                 <div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 4, whiteSpace: 'pre-wrap', paddingLeft: 24 }}>
-                  Voice/notes: {c.desc}
+                  Notes: {c.desc}
                 </div>
               )}
               <div style={{ paddingLeft: 24, marginTop: 4 }}>
@@ -1036,7 +1069,7 @@ function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, se
             <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
             <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
               <button className="btn sm" onClick={() => setModal({ type: 'editLocation', payload: { id: c.id } })}>Edit</button>
-              <button className="btn sm danger" onClick={() => setNovelNotes({ locations: locs.filter(x => x.id !== c.id) })}>Delete</button>
+              <button className="btn sm danger" onClick={() => { setNovelNotes({ locations: locs.filter(x => x.id !== c.id) }); setData(d => { return { ...d, works: d.works.map(w => { return { ...w, locations: (w.locations || []).filter(id => id !== c.id) }; }) }; }); }}>Delete</button>
             </div>
           </div>
         ))}
@@ -1045,7 +1078,7 @@ function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, se
             <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
             <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
               <button className="btn sm" onClick={() => setModal({ type: 'editLore', payload: { id: c.id } })}>Edit</button>
-              <button className="btn sm danger" onClick={() => setNovelNotes({ lore: lore.filter(x => x.id !== c.id) })}>Delete</button>
+              <button className="btn sm danger" onClick={() => { setNovelNotes({ lore: lore.filter(x => x.id !== c.id) }); setData(d => { return { ...d, works: d.works.map(w => { return { ...w, lore: (w.lore || []).filter(id => id !== c.id) }; }) }; }); }}>Delete</button>
             </div>
           </div>
         ))}
@@ -1113,7 +1146,7 @@ function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
               <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                 <button className="btn sm" onClick={() => setModal({ type: 'editLocation', payload: { id: c.id } })}>Edit</button>
-                <button className="btn sm danger" onClick={() => setNovelNotes({ locations: locs.filter(x => x.id !== c.id) })}>Delete</button>
+                <button className="btn sm danger" onClick={() => { setNovelNotes({ locations: locs.filter(x => x.id !== c.id) }); setData(d => { return { ...d, works: d.works.map(w => { return { ...w, locations: (w.locations || []).filter(id => id !== c.id) }; }) }; }); }}>Delete</button>
               </div>
             </div>
           ))}
@@ -1129,7 +1162,7 @@ function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
               <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                 <button className="btn sm" onClick={() => setModal({ type: 'editLore', payload: { id: c.id } })}>Edit</button>
-                <button className="btn sm danger" onClick={() => setNovelNotes({ lore: lore.filter(x => x.id !== c.id) })}>Delete</button>
+                <button className="btn sm danger" onClick={() => { setNovelNotes({ lore: lore.filter(x => x.id !== c.id) }); setData(d => { return { ...d, works: d.works.map(w => { return { ...w, lore: (w.lore || []).filter(id => id !== c.id) }; }) }; }); }}>Delete</button>
               </div>
             </div>
           ))}
