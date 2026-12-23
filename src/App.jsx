@@ -1114,27 +1114,37 @@ function ChapterItemsPanel({ title, items, selectedIds, onToggle, onEdit, onMana
         <button className="btn sm" onClick={onManage}>Manage in notebook</button>
       </div>
       {items.length === 0 && <div style={{ color: 'var(--muted)', fontSize: 13 }}>None yet. Add them in the Notebook.</div>}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {items.map(c => {
           const inChapter = selectedIds.includes(c.id);
           return (
-            <div key={c.id} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border-soft)', background: inChapter ? 'var(--bg-2)' : 'transparent' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                <input type="checkbox" checked={inChapter} onChange={() => onToggle(c.id)} />
-                <strong>{c.name}</strong>
-              </label>
-              {inChapter && c.desc && (
-                <div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 4, whiteSpace: 'pre-wrap', paddingLeft: 24 }}>
-                  Notes: {c.desc}
-                </div>
-              )}
-              <div style={{ paddingLeft: 24, marginTop: 4 }}>
-                <button className="btn sm" onClick={() => onEdit(c.id)}>Edit note</button>
-              </div>
-            </div>
+            <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', padding: '4px 0' }}>
+              <input type="checkbox" checked={inChapter} onChange={() => onToggle(c.id)} />
+              <span>{c.name}</span>
+            </label>
           );
         })}
       </div>
+      {items.some(c => selectedIds.includes(c.id)) && (
+        <div style={{ marginTop: 10, padding: 10, background: 'var(--bg-2)', borderRadius: 8, border: '1px solid var(--border-soft)' }}>
+          <strong style={{ fontSize: 13 }}>In this chapter</strong>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+            {items.filter(c => selectedIds.includes(c.id)).map(c => (
+              <div key={c.id} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border-soft)', background: 'var(--panel)' }}>
+                <strong>{c.name}</strong>
+                {c.desc && (
+                  <div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 4, whiteSpace: 'pre-wrap' }}>
+                    {c.desc}
+                  </div>
+                )}
+                <div style={{ marginTop: 4 }}>
+                  <button className="btn sm" onClick={() => onEdit(c.id)}>Edit note</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
