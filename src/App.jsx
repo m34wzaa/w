@@ -777,7 +777,9 @@ export default function App() {
                 <input className="editor-title" value={selectedWorkObj.title} onChange={(e) => updateWork(selectedWork, { title: e.target.value })} placeholder="Untitled" />
                 <div className="editor-toolbar">
                   <select value={selectedWorkObj.type} onChange={(e) => updateWork(selectedWork, { type: e.target.value })}>
-                    {TYPES.filter(t => t.id !== 'novel').map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
+                    {(selectedWorkObj.folderId && (folders.find(f => f.id === selectedWorkObj.folderId)?.kind === 'novel' || folders.find(f => f.id === selectedWorkObj.folderId)?.kind === 'series')
+                      ? TYPES.filter(t => t.id !== 'novel' && t.id !== 'short' && t.id !== 'poem')
+                      : TYPES.filter(t => t.id !== 'novel')).map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
                   </select>
                   <select value={selectedWorkObj.folderId || ''} onChange={(e) => updateWork(selectedWork, { folderId: e.target.value || null })}>
                     <option value="">Unfiled</option>
@@ -883,13 +885,21 @@ function NewWorkForm({ folders, categories, onCreate, onClose, defaultFolderId, 
   const [type, setType] = useState(defaultType || 'note');
   const [folderId, setFolderId] = useState(defaultFolderId || '');
   const [cats, setCats] = useState([]);
+  const selectedFolderObj = folders.find(f => f.id === folderId);
+  const novelFolder = !!selectedFolderObj && (selectedFolderObj.kind === 'novel' || selectedFolderObj.kind === 'series');
+  const typeOptions = novelFolder
+    ? TYPES.filter(t => t.id !== 'novel' && t.id !== 'short' && t.id !== 'poem')
+    : TYPES.filter(t => t.id !== 'novel');
+  React.useEffect(() => {
+    if (!typeOptions.some(t => t.id === type)) setType(typeOptions[0]?.id || 'note');
+  }, [folderId]);
   return (
     <div>
       <label>Title</label>
       <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="My new work" autoFocus />
       <label style={{ marginTop: 8 }}>Type</label>
       <select value={type} onChange={(e) => setType(e.target.value)}>
-        {TYPES.filter(t => t.id !== 'novel').map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
+        {typeOptions.map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
       </select>
       <label style={{ marginTop: 8 }}>Folder</label>
       <select value={folderId} onChange={(e) => setFolderId(e.target.value)}>
@@ -979,10 +989,8 @@ function SimpleNoteForm({ placeholder, onSave, onClose, initialName, initialDesc
   const [desc, setDesc] = useState(initialDesc || '');
   return (
     <div>
-      <label>Name</label>
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder} autoFocus />
-      <label style={{ marginTop: 8 }}>Description</label>
-      <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={4} />
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder} autoFocus style={{ width: '100%', fontSize: 18, fontWeight: 700, marginBottom: 8 }} />
+      <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={8} placeholder="Write notes…" style={{ width: '100%' }} />
       <div className="modal-actions">
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={!name.trim()} onClick={() => onSave(name.trim(), desc)}>Save</button>
