@@ -266,6 +266,7 @@ body {
   white-space: pre-wrap;
 }
 .editor-body:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(127,176,105,0.12); }
+.editor-body:empty:before { content: attr(data-placeholder); color: var(--muted); }
 .editor-footer {
   display: flex; justify-content: space-between; align-items: center;
   color: var(--muted); font-size: 12px;

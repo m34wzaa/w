@@ -38,7 +38,7 @@ const THEMES = [
 ];
 
 function uid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
-function countWords(text) { if (!text) return 0; return text.trim().split(/\s+/).filter(Boolean).length; }
+function countWords(text) { if (!text) return 0; const plain = String(text).replace(/<[^>]*>/g, ' '); return plain.trim().split(/\s+/).filter(Boolean).length; }
 function todayKey() { const d = new Date(); return d.toISOString().slice(0, 10); }
 function loadState() { try { const raw = localStorage.getItem(STORAGE_KEY); if (!raw) return null; return JSON.parse(raw); } catch { return null; } }
 function seedState() { return { folders: [], works: [], categories: [], stats: { date: todayKey(), todayWords: 0, prevTotal: 0, history: {}, completedDays: [], streak: 0, longestStreak: 0 }, prefs: { theme: 'night' } }; }
@@ -343,17 +343,60 @@ export default function App() {
   }, [focusMode]);
 
   // typewriter scroll
-  const handleEditorInput = useCallback((e) => {
-    updateWork(selectedWork, { content: e.target.value });
+  const handleEditorInput = useCallback(() => {
+    if (!editorRef.current) return;
+    updateWork(selectedWork, { content: editorRef.current.innerHTML });
     if (typewriter && editorRef.current) {
       const ta = editorRef.current;
-      // approximate: keep caret in middle
       const lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 24;
-      const lines = ta.value.substr(0, ta.selectionStart).split('\n').length;
+      const lines = (ta.innerText || '').split('\n').length;
       const target = lines * lineHeight - ta.clientHeight / 2;
       ta.scrollTop = Math.max(0, target);
     }
   }, [selectedWork, updateWork, typewriter]);
+
+  useEffect(() => {
+    if (!editorRef.current) return;
+    if (document.activeElement === editorRef.current) return;
+    const c = selectedWorkObj?.content || '';
+    const html = c.includes('<') ? c : c.replace(/\n/g, '<br>');
+    if (editorRef.current.innerHTML !== html) editorRef.current.innerHTML = html;
+  }, [selectedWork, selectedWorkObj?.content]);
+
+  const formatText = useCallback((cmd) => {
+    editorRef.current?.focus();
+    document.execCommand(cmd, false, null);
+    handleEditorInput();
+  }, [handleEditorInput]);
+
+  const handleEditorKeyDown = useCallback((e) => {
+    // convert a line starting with '- ' into a bullet list
+    if (e.key === ' ') {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount) {
+        const range = sel.getRangeAt(0);
+        const node = range.startContainer;
+        if (node && node.nodeType === Node.TEXT_NODE) {
+          const before = node.textContent.slice(0, range.startOffset);
+          if (before === '-' || before.endsWith('\n-') || before.endsWith(' -')) {
+            e.preventDefault();
+            // remove the dash
+            const text = node.textContent;
+            const pos = range.startOffset;
+            node.textContent = text.slice(0, pos - 1) + text.slice(pos);
+            // move cursor back one
+            const r = document.createRange();
+            r.setStart(node, pos - 1);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            document.execCommand('insertUnorderedList');
+            handleEditorInput();
+          }
+        }
+      }
+    }
+  }, [handleEditorInput]);
 
   // find/replace
   const doReplace = useCallback(() => {
@@ -558,6 +601,9 @@ export default function App() {
               <div className="editor-toolbar" style={{ flexWrap: 'wrap' }}>
                 <button className="btn sm" onClick={() => setFocusMode(f => !f)}>{focusMode ? 'Exit focus' : 'Focus mode'}</button>
                 <button className="btn sm" onClick={() => setTypewriter(t => !t)}>{typewriter ? 'Typewriter on' : 'Typewriter'}</button>
+                <button className="btn sm" onClick={() => formatText('bold')}><b>B</b></button>
+                <button className="btn sm" onClick={() => formatText('italic')}><i>I</i></button>
+                <button className="btn sm" onClick={() => formatText('insertUnorderedList')}>• List</button>
                 <button className="btn sm" onClick={() => setShowReplace(s => !s)}>Find/Replace</button>
                 <button className="btn sm" onClick={() => saveVersion(selectedWork)}>Save version</button>
                 <select value={wp.font || 'serif'} onChange={(e) => setWritingPref({ font: e.target.value })} style={{ width: 140 }}>
@@ -590,13 +636,15 @@ export default function App() {
                 <label style={{ fontSize: 12, color: 'var(--muted)', alignSelf: 'center' }}>Goal</label>
                 <input type="number" value={selectedWorkObj.wordGoal || 0} onChange={(e) => updateWork(selectedWork, { wordGoal: +e.target.value })} style={{ width: 70 }} />
               </div>
-              <textarea
+              <div
                 ref={editorRef}
                 className="editor-body"
-                style={{ fontFamily: writingPrefs.fontFamily, fontSize: writingPrefs.fontSize, lineHeight: writingPrefs.lineHeight, textIndent: writingPrefs.indent + 'px', marginBottom: writingPrefs.paraSpacing + 'px' }}
-                value={selectedWorkObj.content}
-                onChange={handleEditorInput}
-                placeholder="Start writing…"
+                contentEditable
+                suppressContentEditableWarning
+                onInput={handleEditorInput}
+                onKeyDown={handleEditorKeyDown}
+                style={{ fontFamily: writingPrefs.fontFamily, fontSize: writingPrefs.fontSize, lineHeight: writingPrefs.lineHeight, textIndent: writingPrefs.indent + 'px', marginBottom: writingPrefs.paraSpacing + 'px', minHeight: 200, outline: 'none' }}
+                data-placeholder="Start writing…"
               />
               <div className="editor-footer">
                 <span>{countWords(selectedWorkObj.content)} words · {selectedWorkObj.type} · ~{Math.max(0, Math.ceil(countWords(selectedWorkObj.content) / 200))} min read{selectedWorkObj.wordGoal ? ' · goal ' + countWords(selectedWorkObj.content) + '/' + selectedWorkObj.wordGoal : ''}</span>
