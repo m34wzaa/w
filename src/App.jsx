@@ -551,7 +551,7 @@ export default function App() {
             </div>
           ) : studioMode === 'notebook' ? (
             <div className="content">
-              <NotebookView novelNotes={novelNotes} setNovelNotes={setNovelNotes} setModal={setModal} chapters={chapters} />
+              <NotebookView novelNotes={novelNotes} setNovelNotes={setNovelNotes} setModal={setModal} chapters={chapters} setNotebookEdit={setNotebookEdit} />
             </div>
           ) : selectedWorkObj ? (
             <div className="content" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -658,7 +658,7 @@ export default function App() {
                 />
               )}
               {!focusMode && studioTab === 'notes' && (
-                <NotesPanel novelNotes={novelNotes} setNovelNotes={setNovelNotes} notesSubTab={notesSubTab} setNotesSubTab={setNotesSubTab} setModal={setModal} />
+                <NotesPanel novelNotes={novelNotes} setNovelNotes={setNovelNotes} notesSubTab={notesSubTab} setNotesSubTab={setNotesSubTab} setModal={setModal} setNotebookEdit={setNotebookEdit} />
               )}
               {!focusMode && studioTab === 'planning' && (
                 <PlanningPanel planning={planning} setPlanning={setPlanning} chapters={chapters} />
@@ -1091,7 +1091,7 @@ function ChapterItemsPanel({ title, items, selectedIds, onToggle, onEdit, onMana
   );
 }
 
-function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, setModal }) {
+function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, setModal, setNotebookEdit }) {
   const chars = novelNotes.characters || [];
   const locs = novelNotes.locations || [];
   const lore = novelNotes.lore || [];
@@ -1143,7 +1143,7 @@ function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, se
   );
 }
 
-function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
+function NotebookView({ novelNotes, setNovelNotes, setModal, chapters, setNotebookEdit }) {
   const [sub, setSub] = useState('characters');
   const chars = novelNotes.characters || [];
   const locs = novelNotes.locations || [];
