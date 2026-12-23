@@ -78,6 +78,7 @@ export default function App() {
   const [showChapterLore, setShowChapterLore] = useState(false);
   const [notesSubTab, setNotesSubTab] = useState('characters');
   const [studioMode, setStudioMode] = useState('manuscript'); // manuscript | notebook
+  const [notebookEdit, setNotebookEdit] = useState(null); // { kind, id } | null
   const editorRef = useRef(null);
 
   // ensure stats exists
@@ -496,17 +497,17 @@ export default function App() {
     return (
       <div className={'app studio ' + (focusMode ? 'focus' : '')}>
         <TopBar search={search} setSearch={setSearch} onNewWork={() => {
-          if (studioMode === 'notebook') setModal({ type: 'newNotebookNote' });
+          if (studioMode === 'notebook') setNotebookEdit({ kind: 'notes', id: null });
           else setModal({ type: 'newWork', payload: { defaultFolderId: studioNovel, defaultType: 'chapter' } });
         }} onNewFolder={() => setModal({ type: 'newFolder' })} onNewChapter={newChapter} theme={prefs.theme} setTheme={setTheme} help={() => setModal({ type: 'help' })} onInspire={() => setModal({ type: 'inspire' })} />
         {!focusMode && (
           <div className="sidebar">
             <div className="section-title">Novel</div>
-            <div className="nav-item" onClick={() => { setView('library'); setStudioNovel(null); }} style={{ cursor: 'pointer' }}>← Back to library</div>
+            <div className="nav-item" onClick={() => { setView('library'); setStudioNovel(null); setNotebookEdit(null); }} style={{ cursor: 'pointer' }}>← Back to library</div>
             <div style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--accent-soft)' }}>{(FOLDER_KINDS.find(k=>k.id===novel?.kind)||FOLDER_KINDS[0]).icon} {novel?.name}</div>
             <div style={{ display: 'flex', gap: 4, margin: '8px 0 4px' }}>
-              <button className={'btn sm' + (studioMode === 'manuscript' ? ' primary' : '')} onClick={() => setStudioMode('manuscript')}>Manuscript</button>
-              <button className={'btn sm' + (studioMode === 'notebook' ? ' primary' : '')} onClick={() => setStudioMode('notebook')}>Notebook</button>
+              <button className={'btn sm' + (studioMode === 'manuscript' ? ' primary' : '')} onClick={() => { setStudioMode('manuscript'); setNotebookEdit(null); }}>Manuscript</button>
+              <button className={'btn sm' + (studioMode === 'notebook' ? ' primary' : '')} onClick={() => { setStudioMode('notebook'); setNotebookEdit(null); }}>Notebook</button>
             </div>
             {studioMode === 'manuscript' && (
               <>
@@ -538,13 +539,17 @@ export default function App() {
                 <div style={{ color: 'var(--muted)', fontSize: 12, padding: '0 10px', lineHeight: 1.5 }}>
                   Store notes about your novel here: characters, locations, lore, and free-form notes.
                 </div>
-                <button className="btn sm primary" style={{ marginTop: 8 }} onClick={() => setModal({ type: 'newNotebookNote' })}>+ New note</button>
+                <button className="btn sm primary" style={{ marginTop: 8 }} onClick={() => setNotebookEdit({ kind: 'notes', id: null })}>+ New note</button>
               </>
             )}
           </div>
         )}
         <div className="main">
-          {studioMode === 'notebook' ? (
+          {notebookEdit ? (
+            <div className="content" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <NotebookItemEditor kind={notebookEdit.kind} id={notebookEdit.id} novelNotes={novelNotes} setNovelNotes={setNovelNotes} onClose={() => setNotebookEdit(null)} showToast={showToast} />
+            </div>
+          ) : studioMode === 'notebook' ? (
             <div className="content">
               <NotebookView novelNotes={novelNotes} setNovelNotes={setNovelNotes} setModal={setModal} chapters={chapters} />
             </div>
@@ -620,7 +625,7 @@ export default function App() {
                     const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
                     updateWork(selectedWork, { characters: next });
                   }}
-                  onEdit={(id) => setModal({ type: 'editCharacter', payload: { id } })}
+                  onEdit={(id) => setNotebookEdit({ kind: 'characters', id })}
                   onManage={() => setStudioMode('notebook')}
                 />
               )}
@@ -634,7 +639,7 @@ export default function App() {
                     const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
                     updateWork(selectedWork, { locations: next });
                   }}
-                  onEdit={(id) => setModal({ type: 'editLocation', payload: { id } })}
+                  onEdit={(id) => setNotebookEdit({ kind: 'locations', id })}
                   onManage={() => setStudioMode('notebook')}
                 />
               )}
@@ -648,7 +653,7 @@ export default function App() {
                     const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
                     updateWork(selectedWork, { lore: next });
                   }}
-                  onEdit={(id) => setModal({ type: 'editLore', payload: { id } })}
+                  onEdit={(id) => setNotebookEdit({ kind: 'lore', id })}
                   onManage={() => setStudioMode('notebook')}
                 />
               )}
@@ -999,6 +1004,46 @@ function SimpleNoteForm({ placeholder, onSave, onClose, initialName, initialDesc
   );
 }
 
+function NotebookItemEditor({ kind, id, novelNotes, setNovelNotes, onClose, showToast }) {
+  const placeholders = { characters: 'Character name', locations: 'Location name', lore: 'Title', notes: 'Note title', facts: 'Fact (e.g. Eye color)', motifs: 'Motif or symbol' };
+  const items = novelNotes[kind] || [];
+  const existing = id ? items.find(x => x.id === id) : null;
+  const [name, setName] = useState(existing?.name || '');
+  const [desc, setDesc] = useState(existing?.desc || '');
+  useEffect(() => {
+    const e = id ? (novelNotes[kind] || []).find(x => x.id === id) : null;
+    setName(e?.name || '');
+    setDesc(e?.desc || '');
+  }, [id, kind]);
+  const save = () => {
+    if (!name.trim()) return;
+    if (id) {
+      setNovelNotes({ [kind]: (novelNotes[kind] || []).map(x => x.id === id ? { ...x, name: name.trim(), desc } : x) });
+      showToast('Saved');
+    } else {
+      const item = { id: uid(), name: name.trim(), desc };
+      if (kind === 'notes') item.createdAt = Date.now();
+      setNovelNotes({ [kind]: [...(novelNotes[kind] || []), item] });
+      showToast('Added');
+    }
+    onClose();
+  };
+  return (
+    <div className="editor" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div><button className="btn sm" onClick={onClose}>← Back</button></div>
+      <input className="editor-title" value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholders[kind] || 'Title'} autoFocus />
+      <textarea className="editor-body" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Write notes…" />
+      <div className="editor-footer">
+        <span>{countWords(desc)} words</span>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={!name.trim()} onClick={save}>Save</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ThroughlineForm({ onCreate, onClose }) {
   const [label, setLabel] = useState('');
   return (
@@ -1057,9 +1102,9 @@ function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, se
         <button className={'btn sm' + (notesSubTab === 'locations' ? ' primary' : '')} onClick={() => setNotesSubTab('locations')}>Locations ({locs.length})</button>
         <button className={'btn sm' + (notesSubTab === 'lore' ? ' primary' : '')} onClick={() => setNotesSubTab('lore')}>Lore ({lore.length})</button>
         <div style={{ marginLeft: 'auto' }}>
-          {notesSubTab === 'characters' && <button className="btn sm" onClick={() => setModal({ type: 'newCharacter' })}>+ Character</button>}
-          {notesSubTab === 'locations' && <button className="btn sm" onClick={() => setModal({ type: 'newLocation' })}>+ Location</button>}
-          {notesSubTab === 'lore' && <button className="btn sm" onClick={() => setModal({ type: 'newLore' })}>+ Note</button>}
+          {notesSubTab === 'characters' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'characters', id: null })}>+ Character</button>}
+          {notesSubTab === 'locations' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'locations', id: null })}>+ Location</button>}
+          {notesSubTab === 'lore' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'lore', id: null })}>+ Note</button>}
         </div>
       </div>
       <div style={{ maxHeight: 260, overflowY: 'auto' }}>
@@ -1067,7 +1112,7 @@ function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, se
           <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
             <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
             <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-              <button className="btn sm" onClick={() => setModal({ type: 'editCharacter', payload: { id: c.id } })}>Edit</button>
+              <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'characters', id: c.id })}>Edit</button>
               <button className="btn sm danger" onClick={() => { setNovelNotes({ characters: chars.filter(x => x.id !== c.id) }); setData(d => ({ ...d, works: d.works.map(w => ({ ...w, characters: (w.characters || []).filter(id => id !== c.id) })) })); }}>Delete</button>
             </div>
           </div>
@@ -1076,7 +1121,7 @@ function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, se
           <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
             <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
             <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-              <button className="btn sm" onClick={() => setModal({ type: 'editLocation', payload: { id: c.id } })}>Edit</button>
+              <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'locations', id: c.id })}>Edit</button>
               <button className="btn sm danger" onClick={() => { setNovelNotes({ locations: locs.filter(x => x.id !== c.id) }); setData(d => { return { ...d, works: d.works.map(w => { return { ...w, locations: (w.locations || []).filter(id => id !== c.id) }; }) }; }); }}>Delete</button>
             </div>
           </div>
@@ -1085,7 +1130,7 @@ function NotesPanel({ novelNotes, setNovelNotes, notesSubTab, setNotesSubTab, se
           <div key={c.id} style={{ padding: 8, borderBottom: '1px solid var(--border-soft)' }}>
             <strong>{c.name}</strong><div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
             <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-              <button className="btn sm" onClick={() => setModal({ type: 'editLore', payload: { id: c.id } })}>Edit</button>
+              <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'lore', id: c.id })}>Edit</button>
               <button className="btn sm danger" onClick={() => { setNovelNotes({ lore: lore.filter(x => x.id !== c.id) }); setData(d => { return { ...d, works: d.works.map(w => { return { ...w, lore: (w.lore || []).filter(id => id !== c.id) }; }) }; }); }}>Delete</button>
             </div>
           </div>
@@ -1120,12 +1165,12 @@ function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
         <button className={'btn sm' + (sub === 'theme' ? ' primary' : '')} onClick={() => setSub('theme')}>Theme ({motifs.length})</button>
         <button className={'btn sm' + (sub === 'cast' ? ' primary' : '')} onClick={() => setSub('cast')}>Cast</button>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-          {sub === 'characters' && <button className="btn sm" onClick={() => setModal({ type: 'newCharacter' })}>+ Character</button>}
-          {sub === 'locations' && <button className="btn sm" onClick={() => setModal({ type: 'newLocation' })}>+ Location</button>}
-          {sub === 'lore' && <button className="btn sm" onClick={() => setModal({ type: 'newLore' })}>+ Lore</button>}
-          {sub === 'notes' && <button className="btn sm" onClick={() => setModal({ type: 'newNotebookNote' })}>+ Note</button>}
-          {sub === 'facts' && <button className="btn sm" onClick={() => setModal({ type: 'newFact' })}>+ Fact</button>}
-          {sub === 'theme' && <button className="btn sm" onClick={() => setModal({ type: 'newMotif' })}>+ Motif</button>}
+          {sub === 'characters' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'characters', id: null })}>+ Character</button>}
+          {sub === 'locations' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'locations', id: null })}>+ Location</button>}
+          {sub === 'lore' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'lore', id: null })}>+ Lore</button>}
+          {sub === 'notes' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'notes', id: null })}>+ Note</button>}
+          {sub === 'facts' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'facts', id: null })}>+ Fact</button>}
+          {sub === 'theme' && <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'motifs', id: null })}>+ Motif</button>}
         </div>
       </div>
 
@@ -1137,7 +1182,7 @@ function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
               <strong>{c.name}</strong>
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
               <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                <button className="btn sm" onClick={() => setModal({ type: 'editCharacter', payload: { id: c.id } })}>Edit</button>
+                <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'characters', id: c.id })}>Edit</button>
                 <button className="btn sm danger" onClick={() => { setNovelNotes({ characters: chars.filter(x => x.id !== c.id) }); setData(d => ({ ...d, works: d.works.map(w => ({ ...w, characters: (w.characters || []).filter(id => id !== c.id) })) })); }}>Delete</button>
               </div>
             </div>
@@ -1153,7 +1198,7 @@ function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
               <strong>{c.name}</strong>
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
               <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                <button className="btn sm" onClick={() => setModal({ type: 'editLocation', payload: { id: c.id } })}>Edit</button>
+                <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'locations', id: c.id })}>Edit</button>
                 <button className="btn sm danger" onClick={() => { setNovelNotes({ locations: locs.filter(x => x.id !== c.id) }); setData(d => { return { ...d, works: d.works.map(w => { return { ...w, locations: (w.locations || []).filter(id => id !== c.id) }; }) }; }); }}>Delete</button>
               </div>
             </div>
@@ -1169,7 +1214,7 @@ function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
               <strong>{c.name}</strong>
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
               <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                <button className="btn sm" onClick={() => setModal({ type: 'editLore', payload: { id: c.id } })}>Edit</button>
+                <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'lore', id: c.id })}>Edit</button>
                 <button className="btn sm danger" onClick={() => { setNovelNotes({ lore: lore.filter(x => x.id !== c.id) }); setData(d => { return { ...d, works: d.works.map(w => { return { ...w, lore: (w.lore || []).filter(id => id !== c.id) }; }) }; }); }}>Delete</button>
               </div>
             </div>
@@ -1214,7 +1259,7 @@ function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
               <strong>{c.name}</strong>
               <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
               <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                <button className="btn sm" onClick={() => setModal({ type: 'editFact', payload: { id: c.id } })}>Edit</button>
+                <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'facts', id: c.id })}>Edit</button>
                 <button className="btn sm danger" onClick={() => setNovelNotes({ facts: facts.filter(x => x.id !== c.id) })}>Delete</button>
               </div>
             </div>
@@ -1236,7 +1281,7 @@ function NotebookView({ novelNotes, setNovelNotes, setModal, chapters }) {
                 <strong>{c.name}</strong>
                 <div style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'pre-wrap' }}>{c.desc}</div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                  <button className="btn sm" onClick={() => setModal({ type: 'editMotif', payload: { id: c.id } })}>Edit</button>
+                  <button className="btn sm" onClick={() => setNotebookEdit({ kind: 'motifs', id: c.id })}>Edit</button>
                   <button className="btn sm danger" onClick={() => setNovelNotes({ motifs: motifs.filter(x => x.id !== c.id) })}>Delete</button>
                 </div>
               </div>
